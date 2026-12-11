@@ -47,4 +47,16 @@ class UserSetting extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /**
+     * Determine whether all 5 required SePay fields are configured.
+     */
+    public function isSepayConfigured(): bool
+    {
+        return ! empty($this->sepay_api_key)
+            && ! empty($this->default_bank_code)
+            && ! empty($this->default_bank_account_number)
+            && ! empty($this->default_bank_account_name)
+            && ! empty($this->sepay_payment_prefix);
+    }
 }
