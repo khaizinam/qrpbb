@@ -1,0 +1,71 @@
+# Dependencies & Auth
+/vendor/
+/node_modules/
+/auth.json
+
+# Environment & Keys
+.env
+.env.*
+!.env.example
+/storage/*.key
+
+# Build, Assets & Runtime Storage
+/public/build/
+/public/fonts-manifest.dev.json
+/public/hot
+/public/storage
+/storage/pail/
+/storage/debugbar/
+/storage/clockwork/
+/bootstrap/cache/*.php
+
+# Database Files & Dumps
+/database/*.sqlite*
+*.sqlite
+*.sqlite3
+*.sql
+*.sql.gz
+*.dump
+*.bak
+
+# Logs, Caches & Test Artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.eslintcache
+/.phpunit.cache/
+.phpunit.result.cache
+/coverage/
+
+# Archives & Temp Files
+*.tar.gz
+*.zip
+*.tmp
+*.swp
+*.swo
+*~
+
+# Docker Local Overrides
+docker-compose.override.yml
+compose.override.yaml
+
+# IDE, AI Editors & OS Files
+/.idea/
+/.vscode/
+/.zed/
+/.cursor/
+/.codex/
+/.nova/
+/.fleet/
+.phpactor.json
+_ide_helper.php
+_ide_helper_models.php
+.phpstorm.meta.php
+Homestead.json
+Homestead.yaml
+.DS_Store
+Thumbs.db
+desktop.ini
