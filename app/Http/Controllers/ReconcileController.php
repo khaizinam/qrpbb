@@ -147,6 +147,35 @@ class ReconcileController extends Controller
     }
 
     /**
+     * Delete an unpaid draft order (awaiting_payment) from the bill.
+     */
+    public function destroyDraft(Menu $menu, Order $order): RedirectResponse
+    {
+        $this->authorize('update', $menu);
+        abort_unless($order->menu_id === $menu->id, 404);
+
+        if ($order->payment_status !== Order::STATUS_AWAITING_PAYMENT) {
+            return redirect()->route('menus.reconcile', [
+                'menu' => $menu,
+                'bill_id' => $order->group_bill_id,
+            ])->withErrors(['order' => 'Chỉ có thể xóa đơn nháp chưa thanh toán.']);
+        }
+
+        $billId = $order->group_bill_id;
+        $orderCode = $order->order_code;
+
+        DB::transaction(function () use ($order) {
+            $order->items()->delete();
+            $order->delete();
+        });
+
+        return redirect()->route('menus.reconcile', [
+            'menu' => $menu,
+            'bill_id' => $billId,
+        ])->with('success', 'Đã xóa đơn nháp ' . $orderCode . '.');
+    }
+
+    /**
      * Manually match an unmatched SePay transaction to an order on this menu.
      */
     public function matchTransaction(Request $request, Menu $menu, PaymentTransaction $transaction): RedirectResponse

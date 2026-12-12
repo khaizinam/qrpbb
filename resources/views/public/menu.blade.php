@@ -4,8 +4,8 @@
     @section('title', $menu->title . ' - Đặt món nhóm')
     @include('partials.head')
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-    <main class="mx-auto max-w-2xl px-4 py-6 sm:px-6">
+<body class="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased">
+    <main class="mx-auto w-full max-w-2xl flex-1 px-4 py-6 sm:px-6">
         @php
             $menuCurrentlyOpen = $menu->isCurrentlyOpen();
             $menuState = $menu->availabilityState();
@@ -19,6 +19,9 @@
                 </span>
                 <span class="text-xs font-medium text-slate-500">
                     Ngày: {{ $menu->menu_date?->format('d/m/Y') }}
+                    @if ($menu->created_at)
+                        &bull; Tạo lúc: {{ $menu->created_at->format('d/m/Y H:i') }}
+                    @endif
                     @if ($activeBill)
                         &bull; {{ $activeBill->title }}
                     @endif
@@ -74,7 +77,7 @@
                                name="customer_name"
                                type="text"
                                required
-                               value="{{ old('customer_name', $editingOrder?->customer_name) }}"
+                               value="{{ old('customer_name', $editingOrder?->customer_name ?? $savedGuestName) }}"
                                placeholder="VD: Minh Anh (Team Dev)"
                                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
                     </div>
@@ -155,7 +158,7 @@
                         </div>
                         <button type="submit"
                                 class="rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700">
-                            {{ $editingOrder ? 'Cập nhật đơn & Thanh toán' : 'Lưu tạm & Chọn thanh toán' }}
+                            {{ $editingOrder ? 'Cập nhật đơn & Thanh toán' : 'Lưu tạm & Thanh toán QR' }}
                         </button>
                     </div>
                 </div>
@@ -236,6 +239,7 @@
     @if ($menuCurrentlyOpen)
         <script>
             const storageKey = 'group_order_draft_{{ $menu->share_token }}';
+            const guestNameKey = 'group_order_guest_name';
             const isEditing = {{ $editingOrder ? 'true' : 'false' }};
 
             function formatVnd(n) {
@@ -262,14 +266,23 @@
                 const totalEl = document.getElementById('live-total');
                 if (totalEl) totalEl.innerText = formatVnd(total);
 
+                const nameEl = document.getElementById('customer_name');
+                const currentName = nameEl ? nameEl.value.trim() : '';
+                if (currentName) {
+                    try {
+                        localStorage.setItem(guestNameKey, currentName);
+                    } catch (e) {}
+                }
+
                 if (!isEditing) {
-                    const nameEl = document.getElementById('customer_name');
                     const noteEl = document.getElementById('order_note');
-                    localStorage.setItem(storageKey, JSON.stringify({
-                        customer_name: nameEl ? nameEl.value : '',
-                        note: noteEl ? noteEl.value : '',
-                        quantities: qtyMap
-                    }));
+                    try {
+                        localStorage.setItem(storageKey, JSON.stringify({
+                            customer_name: nameEl ? nameEl.value : '',
+                            note: noteEl ? noteEl.value : '',
+                            quantities: qtyMap
+                        }));
+                    } catch (e) {}
                 }
             }
 
@@ -279,7 +292,8 @@
                 if (!isEditing) {
                     try {
                         const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-                        if (saved.customer_name && nameEl && !nameEl.value) nameEl.value = saved.customer_name;
+                        const rememberedName = localStorage.getItem(guestNameKey) || saved.customer_name || '';
+                        if (rememberedName && nameEl && !nameEl.value.trim()) nameEl.value = rememberedName;
                         if (saved.note && noteEl && !noteEl.value) noteEl.value = saved.note;
                         if (saved.quantities) {
                             Object.entries(saved.quantities).forEach(([id, qty]) => {

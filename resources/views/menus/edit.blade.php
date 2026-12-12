@@ -21,8 +21,13 @@
                             {{ $menu->availabilityLabel() }}
                         </span>
                         <span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-                            Ngày: {{ $menu->menu_date?->format('d/m/Y') }}
+                            Ngày menu: {{ $menu->menu_date?->format('d/m/Y') }}
                         </span>
+                        @if ($menu->created_at)
+                            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                                Tạo lúc: {{ $menu->created_at->format('d/m/Y H:i') }}
+                            </span>
+                        @endif
                         <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
                             {{ $menu->groupBills->count() }} đợt bill
                         </span>

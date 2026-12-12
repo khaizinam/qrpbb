@@ -59,19 +59,19 @@
     <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tổng số Menu</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ $totalMenus }}</div>
-            <div class="mt-1 text-xs text-slate-500">Đang mở: <span class="font-semibold text-emerald-600">{{ $openMenusCount }}</span></div>
+            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalMenus) }}</div>
+            <div class="mt-1 text-xs text-slate-500">Đang mở: <span class="font-semibold text-emerald-600">{{ number_format($openMenusCount) }}</span></div>
         </div>
 
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tổng số đợt Bill</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ $totalBillsCount }}</div>
+            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalBillsCount) }}</div>
             <div class="mt-1 text-xs text-slate-500">1 menu có thể dùng lại nhiều bill</div>
         </div>
 
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Đơn chính thức</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ $totalOfficialOrders }}</div>
+            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalOfficialOrders) }}</div>
             <div class="mt-1 text-xs text-slate-500">Không tính đơn tạm chờ QR</div>
         </div>
 
@@ -84,27 +84,125 @@
 
     <!-- Menus List -->
     <div class="rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        <div class="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <h3 class="text-base font-bold text-slate-900">Danh sách Menu đặt món</h3>
-                <p class="text-xs text-slate-500">Các menu đã đóng hoặc đã xuất bill có thể Clone nhanh sang ngày/tiêu đề mới hoặc Mở bill mới để tái sử dụng.</p>
+        <div class="border-b border-slate-200 px-5 py-4">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Danh sách Menu đặt món</h3>
+                    <p class="text-xs text-slate-500">Các menu đã đóng hoặc đã xuất bill có thể Clone nhanh sang ngày/tiêu đề mới hoặc Mở bill mới để tái sử dụng.</p>
+                </div>
+                <div class="text-xs font-medium text-slate-500">
+                    @if ($menus->total() > 0)
+                        Hiển thị <span class="font-semibold text-slate-900">{{ number_format($menus->firstItem()) }}–{{ number_format($menus->lastItem()) }}</span>
+                        / <span class="font-semibold text-slate-900">{{ number_format($menus->total()) }}</span> menu
+                    @else
+                        0 menu
+                    @endif
+                </div>
             </div>
+
+            <!-- Search, Filter, Sort & Page Size Form -->
+            <form method="GET" action="{{ route('dashboard') }}" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
+                <div class="sm:col-span-2 lg:col-span-3">
+                    <label for="filter-q" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tên menu</label>
+                    <input id="filter-q"
+                           name="q"
+                           type="text"
+                           value="{{ $filters['q'] }}"
+                           placeholder="Tìm theo tên menu..."
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                </div>
+
+                <div class="lg:col-span-2">
+                    <label for="filter-created-from" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo từ</label>
+                    <input id="filter-created-from"
+                           name="created_from"
+                           type="date"
+                           value="{{ $filters['created_from'] }}"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                </div>
+
+                <div class="lg:col-span-2">
+                    <label for="filter-created-to" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo đến</label>
+                    <input id="filter-created-to"
+                           name="created_to"
+                           type="date"
+                           value="{{ $filters['created_to'] }}"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                </div>
+
+                <div class="lg:col-span-2">
+                    <label for="filter-sort" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Sắp xếp</label>
+                    <select id="filter-sort"
+                            name="sort"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                        @foreach ($sortOptions as $sortValue => $sortLabel)
+                            <option value="{{ $sortValue }}" {{ $filters['sort'] === $sortValue ? 'selected' : '' }}>
+                                {{ $sortLabel }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="lg:col-span-1">
+                    <label for="filter-status" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Trạng thái</label>
+                    <select id="filter-status"
+                            name="status"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                        <option value="all" {{ $filters['status'] === 'all' ? 'selected' : '' }}>Tất cả</option>
+                        <option value="open" {{ $filters['status'] === 'open' ? 'selected' : '' }}>Đang mở</option>
+                        <option value="scheduled" {{ $filters['status'] === 'scheduled' ? 'selected' : '' }}>Chờ mở</option>
+                        <option value="closed" {{ $filters['status'] === 'closed' ? 'selected' : '' }}>Đã đóng</option>
+                    </select>
+                </div>
+
+                <div class="lg:col-span-2 flex items-end gap-2">
+                    <div class="w-20 shrink-0">
+                        <label for="filter-per-page" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">/ trang</label>
+                        <select id="filter-per-page"
+                                name="per_page"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                            @foreach ($perPageOptions as $size)
+                                <option value="{{ $size }}" {{ $filters['per_page'] === $size ? 'selected' : '' }}>{{ $size }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button type="submit"
+                            class="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800">
+                        Lọc
+                    </button>
+                    @if ($hasActiveFilters || $filters['sort'] !== 'created_desc' || $filters['per_page'] !== 20)
+                        <a href="{{ route('dashboard') }}"
+                           title="Đặt lại bộ lọc"
+                           class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
+                            Xóa
+                        </a>
+                    @endif
+                </div>
+            </form>
         </div>
 
         @if ($menus->isEmpty())
             <div class="p-8 text-center">
-                <p class="text-sm text-slate-500">Bạn chưa có menu nào. Hãy tạo menu đầu tiên với danh sách món và giá VND!</p>
-                <a href="{{ route('menus.create') }}"
-                   class="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
-                    + Tạo menu ngay
-                </a>
+                @if ($hasActiveFilters)
+                    <p class="text-sm text-slate-500">Không tìm thấy menu nào phù hợp với điều kiện tìm kiếm hiện tại.</p>
+                    <a href="{{ route('dashboard') }}"
+                       class="mt-4 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                        Xóa bộ lọc
+                    </a>
+                @else
+                    <p class="text-sm text-slate-500">Bạn chưa có menu nào. Hãy tạo menu đầu tiên với danh sách món và giá VND!</p>
+                    <a href="{{ route('menus.create') }}"
+                       class="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+                        + Tạo menu ngay
+                    </a>
+                @endif
             </div>
         @else
             <div class="divide-y divide-slate-200">
                 @foreach ($menus as $menu)
                     @php
-                        $latestBill = $menu->groupBills->first();
-                        $hasClosedBill = $menu->groupBills->contains(fn ($b) => $b->status === 'closed');
+                        $latestBill = $menu->latestGroupBill;
+                        $hasClosedBill = (bool) $menu->has_closed_bill;
                         $shareUrl = route('public.menu.show', ['shareToken' => $menu->share_token]);
                         $today = now()->toDateString();
                         $suggestedCloneTitle = $menu->title;
@@ -120,10 +218,15 @@
                                         {{ $menu->availabilityLabel() }}
                                     </span>
                                     <span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-                                        Ngày: {{ $menu->menu_date?->format('d/m/Y') }}
+                                        Ngày menu: {{ $menu->menu_date?->format('d/m/Y') }}
                                     </span>
+                                    @if ($menu->created_at)
+                                        <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                                            Tạo lúc: {{ $menu->created_at->format('d/m/Y H:i') }}
+                                        </span>
+                                    @endif
                                     <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                                        {{ $menu->items_count }} món &bull; {{ $menu->group_bills_count }} bill
+                                        {{ $menu->items_count }} món &bull; {{ $menu->group_bills_count }} bill &bull; {{ $menu->official_orders_count }} đơn
                                     </span>
                                     @if ($menu->opens_at)
                                         <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
@@ -204,6 +307,12 @@
                     </div>
                 @endforeach
             </div>
+
+            @if ($menus->hasPages())
+                <div class="border-t border-slate-200 px-5 py-4">
+                    {{ $menus->onEachSide(1)->links('partials.pagination') }}
+                </div>
+            @endif
         @endif
     </div>
 

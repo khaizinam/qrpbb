@@ -22,7 +22,7 @@ class UserSettingController extends Controller
         return $user->setting()->firstOrCreate(
             ['user_id' => $user->id],
             [
-                'sepay_webhook_token' => Str::random(40),
+                'sepay_webhook_token' => UserSetting::generateUniqueWebhookToken(),
                 'sepay_payment_prefix' => 'QR',
             ]
         );
@@ -38,6 +38,7 @@ class UserSettingController extends Controller
         return view('settings.edit', [
             'setting' => $setting,
             'callbackUrl' => route('webhooks.sepay', ['webhookToken' => $setting->sepay_webhook_token]),
+            'banks' => config('banks', []),
         ]);
     }
 
@@ -47,6 +48,7 @@ class UserSettingController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $setting = $this->resolveSetting($request);
+        $validBankCodes = array_keys(config('banks', []));
 
         $validated = $request->validate([
             'sepay_api_key' => [
@@ -55,13 +57,14 @@ class UserSettingController extends Controller
                 'string',
                 'max:255',
             ],
-            'default_bank_code' => ['required', 'string', 'max:50'],
+            'default_bank_code' => ['required', 'string', Rule::in($validBankCodes)],
             'default_bank_account_number' => ['required', 'string', 'max:50'],
             'default_bank_account_name' => ['required', 'string', 'max:150'],
             'sepay_payment_prefix' => ['required', 'string', 'min:1', 'max:10', 'regex:/^[A-Za-z0-9]+$/'],
         ], [
             'sepay_api_key.required' => 'Vui lòng nhập Secret Key của SePay.',
-            'default_bank_code.required' => 'Vui lòng nhập mã ngân hàng (VD: MB, VCB, TCB).',
+            'default_bank_code.required' => 'Vui lòng chọn ngân hàng từ danh sách.',
+            'default_bank_code.in' => 'Mã ngân hàng không hợp lệ. Vui lòng chọn từ danh sách.',
             'default_bank_account_number.required' => 'Vui lòng nhập số tài khoản ngân hàng.',
             'default_bank_account_name.required' => 'Vui lòng nhập tên chủ sở hữu tài khoản.',
             'sepay_payment_prefix.required' => 'Vui lòng nhập Prefix mã thanh toán.',
@@ -87,20 +90,6 @@ class UserSettingController extends Controller
 
         return redirect()->route('settings.edit')
             ->with('success', 'Đã lưu cài đặt SePay! Bạn có thể tạo menu và nhận thanh toán VietQR ngay.');
-    }
-
-    /**
-     * Rotate the SePay callback webhook token.
-     */
-    public function rotateWebhookToken(Request $request): RedirectResponse
-    {
-        $setting = $this->resolveSetting($request);
-        $setting->update([
-            'sepay_webhook_token' => Str::random(40),
-        ]);
-
-        return redirect()->route('settings.edit')
-            ->with('success', 'Đã tạo mới link Callback SePay!');
     }
 
     /**

@@ -30,7 +30,6 @@ Route::middleware('auth')->group(function () {
     // User settings & Access Password verification
     Route::get('/settings', [UserSettingController::class, 'edit'])->name('settings.edit');
     Route::put('/settings', [UserSettingController::class, 'update'])->name('settings.update');
-    Route::post('/settings/rotate-webhook', [UserSettingController::class, 'rotateWebhookToken'])->name('settings.rotate-webhook');
     Route::get('/access/verify', [UserSettingController::class, 'showAccessChallenge'])->name('access.verify');
     Route::post('/access/verify', [UserSettingController::class, 'verifyAccessPassword'])->name('access.verify.post');
 
@@ -55,6 +54,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('access.password')->group(function () {
         Route::get('/menus/{menu}/reconcile', [ReconcileController::class, 'show'])->name('menus.reconcile');
         Route::patch('/menus/{menu}/orders/{order}/payment', [ReconcileController::class, 'updatePayment'])->name('menus.orders.payment');
+        Route::delete('/menus/{menu}/orders/{order}', [ReconcileController::class, 'destroyDraft'])->name('menus.orders.destroy');
         Route::post('/menus/{menu}/transactions/{transaction}/match', [ReconcileController::class, 'matchTransaction'])->name('menus.transactions.match');
         Route::put('/menus/{menu}/group-bill', [ReconcileController::class, 'upsertGroupBill'])->name('menus.group-bill.update');
     });
@@ -65,7 +65,7 @@ Route::prefix('m/{shareToken}')->group(function () {
     Route::get('/', [PublicOrderController::class, 'show'])->name('public.menu.show');
     Route::post('/draft', [PublicOrderController::class, 'saveDraft'])->name('public.menu.draft');
     Route::get('/orders/{orderCode}/pay', [PublicOrderController::class, 'showPayment'])->name('public.menu.orders.pay');
-    Route::post('/orders/{orderCode}/manual-confirm', [PublicOrderController::class, 'manualConfirm'])->name('public.menu.orders.manual');
+    Route::get('/orders/{orderCode}/qr-download', [PublicOrderController::class, 'downloadQr'])->name('public.menu.orders.qr-download');
     Route::post('/orders/{orderCode}/cancel', [PublicOrderController::class, 'cancelDraft'])->name('public.menu.orders.cancel');
     Route::get('/orders/{orderCode}/status', [PublicOrderController::class, 'pollStatus'])->name('public.menu.orders.status');
     Route::get('/orders/{orderCode}', [PublicOrderController::class, 'showOrder'])->name('public.menu.orders.show');

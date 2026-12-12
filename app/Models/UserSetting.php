@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 #[Fillable([
     'user_id',
@@ -25,6 +26,37 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['access_password_hash', 'sepay_api_key'])]
 class UserSetting extends Model
 {
+    /**
+     * Ensure each user gets a unique, immutable SePay webhook token.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (UserSetting $setting) {
+            if (empty($setting->sepay_webhook_token)) {
+                $setting->sepay_webhook_token = static::generateUniqueWebhookToken();
+            }
+        });
+
+        static::updating(function (UserSetting $setting) {
+            $originalToken = $setting->getOriginal('sepay_webhook_token');
+            if (! empty($originalToken) && $setting->isDirty('sepay_webhook_token')) {
+                $setting->sepay_webhook_token = $originalToken;
+            }
+        });
+    }
+
+    /**
+     * Generate a guaranteed-unique webhook token for a user.
+     */
+    public static function generateUniqueWebhookToken(): string
+    {
+        do {
+            $token = Str::random(40);
+        } while (static::where('sepay_webhook_token', $token)->exists());
+
+        return $token;
+    }
+
     /**
      * Get the attributes that should be cast.
      *

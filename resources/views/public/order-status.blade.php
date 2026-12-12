@@ -4,8 +4,8 @@
     @section('title', 'Chi tiết đơn ' . $order->order_code)
     @include('partials.head')
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-    <main class="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-5">
+<body class="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased">
+    <main class="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 min-h-[calc(100vh-80px)] space-y-5">
         <a href="{{ route('public.menu.show', $menu->share_token) }}" class="inline-block text-xs font-semibold text-brand-600 hover:underline">
             &larr; Quay lại menu {{ $menu->title }}
         </a>
@@ -17,6 +17,15 @@
                 <div>
                     <div class="font-mono text-xs font-bold text-brand-700">{{ $order->order_code }}</div>
                     <h1 class="mt-0.5 text-xl font-bold text-slate-900">{{ $order->customer_name }}</h1>
+                    <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                        <span>Menu: <span class="font-medium text-slate-700">{{ $menu->title }}</span></span>
+                        @if ($menu->created_at)
+                            <span>&bull; Tạo menu: {{ $menu->created_at->format('d/m/Y H:i') }}</span>
+                        @endif
+                        @if ($order->created_at)
+                            <span>&bull; Đặt đơn: {{ $order->created_at->format('d/m/Y H:i') }}</span>
+                        @endif
+                    </div>
                 </div>
                 <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $order->payment_status === 'confirmed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800' }}">
                     {{ $order->statusLabel() }}

@@ -170,11 +170,32 @@
     }
 
     function copyText(text, btn) {
-        navigator.clipboard?.writeText(text).then(() => {
+        const markCopied = () => {
             if (!btn) return;
-            const original = btn.innerText;
+            const original = btn.innerHTML;
             btn.innerText = 'Đã copy!';
-            setTimeout(() => { btn.innerText = original; }, 1800);
-        });
+            setTimeout(() => { btn.innerHTML = original; }, 1800);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied).catch(() => fallbackCopyText(text, markCopied));
+        } else {
+            fallbackCopyText(text, markCopied);
+        }
+    }
+
+    function fallbackCopyText(text, callback) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+            document.execCommand('copy');
+            callback();
+        } catch (e) {}
+        document.body.removeChild(ta);
     }
 </script>

@@ -25,7 +25,11 @@
                     </div>
                     <h2 class="mt-1.5 text-lg font-bold text-slate-900">{{ $menu->title }} — {{ $selectedBill->title }}</h2>
                     <p class="text-xs text-slate-500">
-                        Ngày bill: {{ $selectedBill->bill_date?->format('d/m/Y') }} &bull; Menu hiện có {{ $bills->count() }} bill.
+                        Ngày bill: {{ $selectedBill->bill_date?->format('d/m/Y') }}
+                        @if ($menu->created_at)
+                            &bull; Tạo menu lúc: <span class="font-medium text-slate-700">{{ $menu->created_at->format('d/m/Y H:i') }}</span>
+                        @endif
+                        &bull; Menu hiện có {{ $bills->count() }} bill.
                     </p>
                 </div>
 
@@ -74,7 +78,7 @@
             <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
                 <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tiền đã thu xác nhận</div>
                 <div class="mt-2 text-2xl font-bold text-emerald-600">{{ number_format($selectedBill->total_confirmed_amount) }} đ</div>
-                <div class="mt-1 text-xs text-slate-500">Đơn tạm đang chờ QR: {{ $draftOrders->count() }}</div>
+                <div class="mt-1 text-xs text-slate-500">Đơn nháp chưa thanh toán: {{ $draftOrders->count() }}</div>
             </div>
 
             <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
@@ -129,14 +133,28 @@
             @endif
         </div>
 
-        <!-- Part 2: Customer Orders & Notes -->
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <h3 class="text-base font-bold text-slate-900">2. Danh sách đơn theo từng khách ({{ $officialOrders->count() }})</h3>
+        <!-- Part 2: Customer Orders & Notes (Official + Unpaid Drafts) -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-base font-bold text-slate-900">
+                    2. Danh sách đơn theo từng khách ({{ $officialOrders->count() + $draftOrders->count() }})
+                </h3>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
+                        {{ $officialOrders->count() }} đơn chính thức
+                    </span>
+                    <span class="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+                        {{ $draftOrders->count() }} đơn nháp chưa thanh toán
+                    </span>
+                </div>
+            </div>
 
-            @if ($officialOrders->isEmpty())
-                <p class="mt-4 text-sm text-slate-500">Chưa có đơn hàng chính thức nào trong bill này.</p>
-            @else
-                <div class="mt-4 space-y-4">
+            @if ($officialOrders->isEmpty() && $draftOrders->isEmpty())
+                <p class="text-sm text-slate-500">Chưa có đơn hàng nào trong bill này.</p>
+            @endif
+
+            @if ($officialOrders->isNotEmpty())
+                <div class="space-y-4">
                     @foreach ($officialOrders as $order)
                         <div class="rounded-xl border border-slate-200 p-4">
                             <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -148,6 +166,16 @@
                                             {{ $order->statusLabel() }}
                                         </span>
                                         <span class="text-xs text-slate-500">({{ $order->payment_method }})</span>
+                                        @if ($order->created_at)
+                                            <span class="text-xs text-slate-500">
+                                                &bull; Đặt lúc {{ $order->created_at->format('d/m/Y H:i') }}
+                                            </span>
+                                        @endif
+                                        @if ($order->confirmed_at)
+                                            <span class="text-xs text-emerald-600">
+                                                &bull; Xác nhận {{ $order->confirmed_at->format('d/m/Y H:i') }}
+                                            </span>
+                                        @endif
                                     </div>
 
                                     @if ($order->note)
@@ -178,30 +206,133 @@
                                     </div>
                                 </div>
 
-                                <form method="POST" action="{{ route('menus.orders.payment', [$menu, $order]) }}" class="flex flex-wrap items-center gap-2 lg:max-w-md">
-                                    @csrf
-                                    @method('PATCH')
-                                    <select name="payment_status" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
-                                        <option value="confirmed" {{ $order->payment_status === 'confirmed' ? 'selected' : '' }}>Đã thanh toán</option>
-                                        <option value="pending_confirmation" {{ $order->payment_status === 'pending_confirmation' ? 'selected' : '' }}>Chờ duyệt CK</option>
-                                        <option value="mismatch" {{ $order->payment_status === 'mismatch' ? 'selected' : '' }}>Lệch số tiền</option>
-                                        <option value="unpaid" {{ $order->payment_status === 'unpaid' ? 'selected' : '' }}>Chưa thanh toán</option>
-                                        <option value="cancelled" {{ $order->payment_status === 'cancelled' ? 'selected' : '' }}>Hủy đơn</option>
-                                    </select>
-                                    <input name="paid_amount"
-                                           type="number"
-                                           min="0"
-                                           value="{{ $order->paid_amount ?? $order->total_amount }}"
-                                           placeholder="Thực nhận"
-                                           class="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
-                                    <button type="submit"
-                                            class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
-                                        Cập nhật
-                                    </button>
-                                </form>
+                                <div class="flex flex-col items-start gap-2 lg:items-end">
+                                    <form method="POST" action="{{ route('menus.orders.payment', [$menu, $order]) }}" class="flex flex-wrap items-center gap-2 lg:max-w-md">
+                                        @csrf
+                                        @method('PATCH')
+                                        <select name="payment_status" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                                            <option value="confirmed" {{ $order->payment_status === 'confirmed' ? 'selected' : '' }}>Đã thanh toán</option>
+                                            <option value="pending_confirmation" {{ $order->payment_status === 'pending_confirmation' ? 'selected' : '' }}>Chờ duyệt CK</option>
+                                            <option value="mismatch" {{ $order->payment_status === 'mismatch' ? 'selected' : '' }}>Lệch số tiền</option>
+                                            <option value="unpaid" {{ $order->payment_status === 'unpaid' ? 'selected' : '' }}>Chưa thanh toán</option>
+                                            <option value="cancelled" {{ $order->payment_status === 'cancelled' ? 'selected' : '' }}>Hủy đơn</option>
+                                        </select>
+                                        <input name="paid_amount"
+                                               type="number"
+                                               min="0"
+                                               value="{{ $order->paid_amount ?? $order->total_amount }}"
+                                               placeholder="Thực nhận"
+                                               class="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                                        <button type="submit"
+                                                class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                                            Cập nhật
+                                        </button>
+                                    </form>
+
+                                    @if ($order->payment_status !== 'confirmed')
+                                        <button type="button"
+                                                onclick='copyText(@json($order->checkoutShareUrl($menu)), this)'
+                                                class="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+                                            Copy link checkout
+                                        </button>
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     @endforeach
+                </div>
+            @endif
+
+            @if ($draftOrders->isNotEmpty())
+                <div class="{{ $officialOrders->isNotEmpty() ? 'border-t border-slate-200 pt-5' : '' }}">
+                    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="text-sm font-bold text-amber-900">
+                                Đơn nháp chưa thanh toán ({{ $draftOrders->count() }})
+                            </h4>
+                            <p class="text-xs text-slate-500">
+                                Khách đã chọn món nhưng chưa hoàn tất chuyển khoản. Bạn có thể gửi lại link checkout để khách thanh toán hoặc xóa đơn nháp.
+                            </p>
+                        </div>
+                        <span class="rounded-lg bg-amber-100/80 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                            Tổng tạm tính: {{ number_format($draftOrders->sum('total_amount')) }} đ
+                        </span>
+                    </div>
+
+                    <div class="space-y-3">
+                        @foreach ($draftOrders as $draft)
+                            @php
+                                $draftCheckoutUrl = $draft->checkoutShareUrl($menu);
+                            @endphp
+                            <div class="rounded-xl border border-dashed border-amber-300 bg-amber-50/40 p-4">
+                                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                                    <div class="space-y-1.5">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-900">{{ $draft->order_code }}</span>
+                                            <span class="text-sm font-bold text-slate-900">{{ $draft->customer_name }}</span>
+                                            <span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                                Đơn nháp chưa thanh toán
+                                            </span>
+                                            @if ($draft->created_at)
+                                                <span class="text-xs text-slate-500">
+                                                    &bull; Tạo lúc {{ $draft->created_at->format('d/m/Y H:i') }}
+                                                </span>
+                                            @endif
+                                        </div>
+
+                                        @if ($draft->note)
+                                            <div class="rounded-lg border border-amber-200 bg-white/80 px-3 py-1.5 text-xs text-amber-900">
+                                                <span class="font-semibold">Ghi chú của khách:</span> {{ $draft->note }}
+                                            </div>
+                                        @endif
+
+                                        <ul class="space-y-0.5 text-xs text-slate-700">
+                                            @foreach ($draft->items as $item)
+                                                <li>
+                                                    &bull; {{ $item->item_name_snapshot }} &times; {{ $item->quantity }} = {{ number_format($item->line_total) }} đ
+                                                    @if ($item->note)
+                                                        <span class="text-slate-500 italic">({{ $item->note }})</span>
+                                                    @endif
+                                                </li>
+                                            @endforeach
+                                        </ul>
+
+                                        <div class="text-xs text-slate-600">
+                                            Tổng đơn nháp: <span class="font-bold text-slate-900">{{ number_format($draft->total_amount) }} đ</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button type="button"
+                                                onclick='copyText(@json($draftCheckoutUrl), this)'
+                                                class="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-brand-700">
+                                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                                            </svg>
+                                            Copy link checkout
+                                        </button>
+
+                                        <a href="{{ $draftCheckoutUrl }}"
+                                           target="_blank"
+                                           rel="noopener"
+                                           class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                                            Mở checkout
+                                        </a>
+
+                                        <form method="POST" action="{{ route('menus.orders.destroy', [$menu, $draft]) }}">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    onclick='return confirm(@json("Xóa đơn nháp {$draft->order_code} của {$draft->customer_name}?"))'
+                                                    class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
+                                                Xóa đơn nháp
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
                 </div>
             @endif
         </div>

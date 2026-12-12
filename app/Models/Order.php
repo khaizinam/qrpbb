@@ -102,4 +102,40 @@ class Order extends Model
             default => $this->payment_status,
         };
     }
+
+    /**
+     * Generate a deterministic HMAC token for sharing this order's checkout link safely across devices.
+     */
+    public function checkoutShareToken(): string
+    {
+        return substr(hash_hmac(
+            'sha256',
+            'checkout:' . $this->menu_id . ':' . $this->id . ':' . $this->order_code,
+            (string) config('app.key')
+        ), 0, 24);
+    }
+
+    /**
+     * Verify a provided checkout share token against this order.
+     */
+    public function hasValidCheckoutShareToken(?string $token): bool
+    {
+        if ($token === null || $token === '') {
+            return false;
+        }
+
+        return hash_equals($this->checkoutShareToken(), $token);
+    }
+
+    /**
+     * Build the shareable checkout URL for this order on the given menu.
+     */
+    public function checkoutShareUrl(Menu $menu): string
+    {
+        return route('public.menu.orders.pay', [
+            'shareToken' => $menu->share_token,
+            'orderCode' => $this->order_code,
+            'share' => $this->checkoutShareToken(),
+        ]);
+    }
 }

@@ -377,7 +377,7 @@ class MenuCloneAndMultiBillTest extends TestCase
         // Complete the 5 required SePay fields
         $this->put(route('settings.update'), [
             'sepay_api_key' => 'my-secret-key-123',
-            'default_bank_code' => 'VCB',
+            'default_bank_code' => 'Vietcombank',
             'default_bank_account_number' => '9988776655',
             'default_bank_account_name' => 'TRAN VAN B',
             'sepay_payment_prefix' => 'ORD',
@@ -410,7 +410,7 @@ class MenuCloneAndMultiBillTest extends TestCase
             ->assertOk()
             ->assertSee('https://qr.sepay.vn/img', false)
             ->assertSee('9988776655')
-            ->assertSee('VCB');
+            ->assertSee('Vietcombank');
     }
 
     public function test_settings_account_name_is_normalized_to_uppercase_without_diacritics(): void
@@ -420,10 +420,26 @@ class MenuCloneAndMultiBillTest extends TestCase
         $this->get(route('settings.edit'))
             ->assertOk()
             ->assertSee('normalizeAccountName', false)
-            ->assertSee("addEventListener('keyup'", false);
+            ->assertSee("addEventListener('keyup'", false)
+            ->assertSee('id="bank-select-search"', false)
+            ->assertSee('MBBank - Ngân hàng TMCP Quân đội')
+            ->assertSee('Vietcombank - Ngân hàng TMCP Ngoại Thương Việt Nam')
+            ->assertSee('OCB - Ngân hàng TMCP Phương Đông');
 
+        // Reject bank codes not in the supported bank list
+        $this->from(route('settings.edit'))
+            ->put(route('settings.update'), [
+                'default_bank_code' => 'INVALID_BANK',
+                'default_bank_account_number' => '0123456789',
+                'default_bank_account_name' => 'Nguyễn Văn Đạt',
+                'sepay_payment_prefix' => 'qr',
+            ])
+            ->assertRedirect(route('settings.edit'))
+            ->assertSessionHasErrors(['default_bank_code']);
+
+        // Accept valid bank code from list and normalize account name
         $this->put(route('settings.update'), [
-            'default_bank_code' => 'MB',
+            'default_bank_code' => 'MBBank',
             'default_bank_account_number' => '0123456789',
             'default_bank_account_name' => '  Nguyễn Văn Đạt  ',
             'sepay_payment_prefix' => 'qr',
@@ -431,8 +447,48 @@ class MenuCloneAndMultiBillTest extends TestCase
 
         $this->assertDatabaseHas('user_settings', [
             'user_id' => $user->id,
+            'default_bank_code' => 'MBBank',
             'default_bank_account_name' => 'NGUYEN VAN DAT',
             'sepay_payment_prefix' => 'QR',
         ]);
+    }
+
+    public function test_callback_webhook_url_is_unique_per_user_and_cannot_be_changed(): void
+    {
+        $user1 = $this->createAuthenticatedUser();
+        $token1 = $user1->setting->sepay_webhook_token;
+
+        // Settings page shows callback URL, masked secret key with eye/random/copy controls, and no rotate button/form
+        $this->get(route('settings.edit'))
+            ->assertOk()
+            ->assertSee(route('webhooks.sepay', ['webhookToken' => $token1]))
+            ->assertSee('value="test-sepay-secret"', false)
+            ->assertSee('type="password"', false)
+            ->assertSee('id="toggle-sepay-api-key"', false)
+            ->assertSee('id="random-sepay-api-key"', false)
+            ->assertSee('id="copy-sepay-api-key"', false)
+            ->assertDontSee('Đổi Link mới')
+            ->assertDontSee('rotate-webhook');
+
+        // Direct rotate endpoint does not exist
+        $this->post('/settings/rotate-webhook')->assertNotFound();
+
+        // Model prevents changing an existing webhook token
+        $user1->setting->update(['sepay_webhook_token' => 'attempted-override-token']);
+        $this->assertSame($token1, $user1->setting->fresh()->sepay_webhook_token);
+
+        // Second user gets a distinct unique webhook token
+        $user2 = User::create([
+            'name' => 'host02',
+            'username' => 'host02',
+            'password' => 'secret123',
+        ]);
+        $setting2 = UserSetting::create([
+            'user_id' => $user2->id,
+            'sepay_payment_prefix' => 'QR',
+        ]);
+
+        $this->assertNotEmpty($setting2->sepay_webhook_token);
+        $this->assertNotSame($token1, $setting2->sepay_webhook_token);
     }
 }
