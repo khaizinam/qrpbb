@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\GroupBill;
 use App\Models\Menu;
 use App\Models\MenuItem;
+use App\Models\OrderItem;
+use App\Models\PaymentTransaction;
 use App\Services\ReconciliationService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -275,5 +277,32 @@ class MenuController extends Controller
 
         return redirect()->route('menus.reconcile', ['menu' => $menu, 'bill_id' => $newBill->id])
             ->with('success', 'Đã mở đợt bill mới trên menu "' . $menu->title . '" và mở lại link đặt món!');
+    }
+
+    /**
+     * Permanently delete a menu and its related items, bills, and orders from the database.
+     */
+    public function destroy(Menu $menu): RedirectResponse
+    {
+        $this->authorize('delete', $menu);
+
+        $title = $menu->title;
+
+        DB::transaction(function () use ($menu) {
+            $orderIds = $menu->orders()->pluck('id');
+            if ($orderIds->isNotEmpty()) {
+                OrderItem::whereIn('order_id', $orderIds)->delete();
+                PaymentTransaction::whereIn('matched_order_id', $orderIds)
+                    ->update(['matched_order_id' => null]);
+                $menu->orders()->delete();
+            }
+
+            $menu->items()->delete();
+            $menu->groupBills()->delete();
+            $menu->delete();
+        });
+
+        return redirect()->route('dashboard')
+            ->with('success', 'Đã xóa menu "' . $title . '" khỏi hệ thống.');
     }
 }

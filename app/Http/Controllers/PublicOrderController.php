@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -22,6 +23,8 @@ class PublicOrderController extends Controller
     public const GUEST_COOKIE_NAME = 'guest_token';
     public const GUEST_NAME_COOKIE = 'guest_customer_name';
     public const GUEST_NAME_SESSION = 'guest_customer_name';
+    public const SUBMISSION_TOKEN_TTL_MINUTES = 30;
+    public const DUPLICATE_WINDOW_SECONDS = 10;
 
     public function __construct(
         protected ReconciliationService $reconciliationService,
@@ -175,7 +178,95 @@ class PublicOrderController extends Controller
             'lookupCode' => $lookupCode,
             'lookupOrder' => $lookupOrder,
             'savedGuestName' => $savedGuestName,
+            'submissionToken' => (string) Str::uuid(),
         ]);
+    }
+
+    /**
+     * Build the cache key tracking a single checkout form submission token for idempotency.
+     */
+    protected function submissionCacheKey(int $menuId, string $guestToken, string $submissionToken): string
+    {
+        return 'public_order_submission:' . $menuId . ':' . hash('sha256', $guestToken . '|' . $submissionToken);
+    }
+
+    /**
+     * Normalize selected order lines into a deterministic signature for duplicate-draft comparison.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array<int, array{menu_item_id: int, quantity: int, note: ?string}>
+     */
+    protected function normalizeOrderLinesSignature(array $lines): array
+    {
+        $normalized = array_map(static function (array $line): array {
+            $note = isset($line['note']) ? trim((string) $line['note']) : '';
+
+            return [
+                'menu_item_id' => (int) ($line['menu_item_id'] ?? 0),
+                'quantity' => (int) ($line['quantity'] ?? 0),
+                'note' => $note !== '' ? $note : null,
+            ];
+        }, $lines);
+
+        usort($normalized, static function (array $a, array $b): int {
+            return [$a['menu_item_id'], $a['quantity'], (string) $a['note']]
+                <=> [$b['menu_item_id'], $b['quantity'], (string) $b['note']];
+        });
+
+        return $normalized;
+    }
+
+    /**
+     * Find an identical unpaid draft created within the last few seconds by the same guest
+     * (fallback deduplication when no submission_token is supplied).
+     *
+     * @param  array<int, array<string, mixed>>  $selectedLines
+     */
+    protected function findRecentDuplicateDraft(
+        Menu $menu,
+        int $activeBillId,
+        string $guestToken,
+        string $customerName,
+        ?string $orderNote,
+        int $totalAmount,
+        array $selectedLines,
+    ): ?Order {
+        $expectedSignature = $this->normalizeOrderLinesSignature($selectedLines);
+
+        $candidates = Order::query()
+            ->where('menu_id', $menu->id)
+            ->where('group_bill_id', $activeBillId)
+            ->where('guest_token', $guestToken)
+            ->where('payment_status', Order::STATUS_AWAITING_PAYMENT)
+            ->where('customer_name', $customerName)
+            ->where('total_amount', $totalAmount)
+            ->when(
+                $orderNote === null,
+                static fn ($query) => $query->whereNull('note'),
+                static fn ($query) => $query->where('note', $orderNote)
+            )
+            ->where('created_at', '>=', now()->subSeconds(self::DUPLICATE_WINDOW_SECONDS))
+            ->with('items')
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->limit(5)
+            ->get();
+
+        foreach ($candidates as $candidate) {
+            $candidateLines = $candidate->items
+                ->map(static fn (OrderItem $item): array => [
+                    'menu_item_id' => (int) $item->menu_item_id,
+                    'quantity' => (int) $item->quantity,
+                    'note' => $item->note,
+                ])
+                ->all();
+
+            if ($this->normalizeOrderLinesSignature($candidateLines) === $expectedSignature) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -189,6 +280,7 @@ class PublicOrderController extends Controller
             'customer_name' => ['required', 'string', 'max:120'],
             'note' => ['nullable', 'string', 'max:1000'],
             'editing_order_code' => ['nullable', 'string', 'max:32'],
+            'submission_token' => ['nullable', 'string', 'max:64'],
             'quantities' => ['required', 'array'],
             'quantities.*' => ['nullable', 'integer', 'min:0', 'max:99'],
             'item_notes' => ['nullable', 'array'],
@@ -198,7 +290,9 @@ class PublicOrderController extends Controller
             'quantities.required' => 'Vui lòng chọn ít nhất 1 món.',
         ]);
 
-        $result = DB::transaction(function () use ($shareToken, $guestToken, $validated) {
+        $submissionToken = trim((string) ($validated['submission_token'] ?? ''));
+
+        $result = DB::transaction(function () use ($shareToken, $guestToken, $validated, $submissionToken) {
             $menu = Menu::query()
                 ->where('share_token', $shareToken)
                 ->with('user.setting')
@@ -279,6 +373,41 @@ class PublicOrderController extends Controller
 
                 $order->items()->delete();
             } else {
+                $submissionCacheKey = $submissionToken !== ''
+                    ? $this->submissionCacheKey($menu->id, $guestToken, $submissionToken)
+                    : null;
+
+                if ($submissionCacheKey !== null) {
+                    $cachedOrderId = Cache::get($submissionCacheKey);
+                    if ($cachedOrderId) {
+                        $existingOrder = Order::query()
+                            ->where('id', (int) $cachedOrderId)
+                            ->where('menu_id', $menu->id)
+                            ->where('guest_token', $guestToken)
+                            ->where('payment_status', '!=', Order::STATUS_CANCELLED)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if ($existingOrder) {
+                            return ['order' => $existingOrder, 'menu' => $menu, 'duplicate' => true];
+                        }
+                    }
+                } else {
+                    $recentDuplicate = $this->findRecentDuplicateDraft(
+                        menu: $menu,
+                        activeBillId: $activeBill->id,
+                        guestToken: $guestToken,
+                        customerName: $customerName,
+                        orderNote: $orderNote,
+                        totalAmount: $totalAmount,
+                        selectedLines: $selectedLines,
+                    );
+
+                    if ($recentDuplicate) {
+                        return ['order' => $recentDuplicate, 'menu' => $menu, 'duplicate' => true];
+                    }
+                }
+
                 $prefix = $menu->user?->setting?->sepay_payment_prefix ?? 'QR';
                 $order = Order::create([
                     'menu_id' => $menu->id,
@@ -292,6 +421,18 @@ class PublicOrderController extends Controller
                     'payment_method' => 'sepay_qr',
                     'expires_at' => now()->addMinutes(60),
                 ]);
+
+                $order->items()->createMany($selectedLines);
+
+                if ($submissionCacheKey !== null) {
+                    Cache::put(
+                        $submissionCacheKey,
+                        $order->id,
+                        now()->addMinutes(self::SUBMISSION_TOKEN_TTL_MINUTES)
+                    );
+                }
+
+                return ['order' => $order, 'menu' => $menu];
             }
 
             $order->items()->createMany($selectedLines);

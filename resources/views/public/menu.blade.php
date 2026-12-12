@@ -60,6 +60,7 @@
 
             <form method="POST" action="{{ route('public.menu.draft', $menu->share_token) }}" id="guest-order-form" class="space-y-5">
                 @csrf
+                <input type="hidden" name="submission_token" id="submission_token" value="{{ $submissionToken }}">
                 @if ($editingOrder)
                     <input type="hidden" name="editing_order_code" value="{{ $editingOrder->order_code }}">
                     <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
@@ -157,8 +158,14 @@
                             <div id="live-total" class="text-lg font-bold text-slate-900">0 đ</div>
                         </div>
                         <button type="submit"
-                                class="rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700">
-                            {{ $editingOrder ? 'Cập nhật đơn & Thanh toán' : 'Lưu tạm & Thanh toán QR' }}
+                                id="guest-order-submit-btn"
+                                data-default-label="{{ $editingOrder ? 'Cập nhật đơn & Thanh toán' : 'Lưu tạm & Thanh toán QR' }}"
+                                class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60">
+                            <svg id="guest-order-submit-spinner" class="hidden h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                            </svg>
+                            <span id="guest-order-submit-label">{{ $editingOrder ? 'Cập nhật đơn & Thanh toán' : 'Lưu tạm & Thanh toán QR' }}</span>
                         </button>
                     </div>
                 </div>
@@ -241,12 +248,51 @@
             const storageKey = 'group_order_draft_{{ $menu->share_token }}';
             const guestNameKey = 'group_order_guest_name';
             const isEditing = {{ $editingOrder ? 'true' : 'false' }};
+            let isSubmittingOrder = false;
+            let needsFreshSubmissionTokenOnEdit = false;
+
+            function generateSubmissionToken() {
+                if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                    return window.crypto.randomUUID();
+                }
+                return 'sub-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+            }
+
+            function refreshSubmissionTokenIfNeeded() {
+                if (!needsFreshSubmissionTokenOnEdit || isEditing) return;
+                const tokenEl = document.getElementById('submission_token');
+                if (tokenEl) {
+                    tokenEl.value = generateSubmissionToken();
+                }
+                needsFreshSubmissionTokenOnEdit = false;
+            }
+
+            function setOrderSubmittingState(submitting) {
+                isSubmittingOrder = submitting;
+                const submitBtn = document.getElementById('guest-order-submit-btn');
+                const submitLabel = document.getElementById('guest-order-submit-label');
+                const submitSpinner = document.getElementById('guest-order-submit-spinner');
+
+                if (submitBtn) {
+                    submitBtn.disabled = submitting;
+                    submitBtn.setAttribute('aria-busy', submitting ? 'true' : 'false');
+                }
+                if (submitSpinner) {
+                    submitSpinner.classList.toggle('hidden', !submitting);
+                }
+                if (submitLabel && submitBtn) {
+                    submitLabel.innerText = submitting
+                        ? 'Đang xử lý...'
+                        : (submitBtn.dataset.defaultLabel || 'Lưu tạm & Thanh toán QR');
+                }
+            }
 
             function formatVnd(n) {
                 return new Intl.NumberFormat('vi-VN').format(n) + ' đ';
             }
 
             function adjustQty(itemId, delta) {
+                if (isSubmittingOrder) return;
                 const input = document.getElementById('qty-' + itemId);
                 if (!input) return;
                 const next = Math.max(0, Math.min(99, (parseInt(input.value || '0', 10) || 0) + delta));
@@ -255,6 +301,7 @@
             }
 
             function recalcTotal() {
+                refreshSubmissionTokenIfNeeded();
                 let total = 0;
                 const qtyMap = {};
                 document.querySelectorAll('.qty-input').forEach((el) => {
@@ -307,7 +354,26 @@
                 }
                 nameEl?.addEventListener('input', recalcTotal);
                 noteEl?.addEventListener('input', recalcTotal);
+
+                const orderForm = document.getElementById('guest-order-form');
+                orderForm?.addEventListener('submit', (event) => {
+                    if (isSubmittingOrder) {
+                        event.preventDefault();
+                        return;
+                    }
+                    setOrderSubmittingState(true);
+                });
+
                 recalcTotal();
+            });
+
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted || isSubmittingOrder) {
+                    setOrderSubmittingState(false);
+                    if (event.persisted && !isEditing) {
+                        needsFreshSubmissionTokenOnEdit = true;
+                    }
+                }
             });
         </script>
     @endif

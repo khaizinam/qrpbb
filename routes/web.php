@@ -38,6 +38,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/menus', [MenuController::class, 'store'])->name('menus.store');
     Route::get('/menus/{menu}/edit', [MenuController::class, 'edit'])->name('menus.edit');
     Route::put('/menus/{menu}', [MenuController::class, 'update'])->name('menus.update');
+    Route::delete('/menus/{menu}', [MenuController::class, 'destroy'])->name('menus.destroy');
     Route::post('/menus/{menu}/clone', [MenuController::class, 'clone'])->name('menus.clone');
     Route::post('/menus/{menu}/new-bill', [MenuController::class, 'newBill'])->name('menus.new-bill');
     Route::post('/menus/{menu}/toggle-status', [MenuController::class, 'toggleStatus'])

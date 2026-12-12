@@ -165,7 +165,6 @@
                                         <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold {{ $order->payment_status === 'confirmed' ? 'bg-emerald-100 text-emerald-700' : ($order->payment_status === 'mismatch' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700') }}">
                                             {{ $order->statusLabel() }}
                                         </span>
-                                        <span class="text-xs text-slate-500">({{ $order->payment_method }})</span>
                                         @if ($order->created_at)
                                             <span class="text-xs text-slate-500">
                                                 &bull; Đặt lúc {{ $order->created_at->format('d/m/Y H:i') }}
@@ -199,9 +198,6 @@
                                         Tổng đơn: <span class="font-bold text-slate-900">{{ number_format($order->total_amount) }} đ</span>
                                         @if ($order->paid_amount !== null)
                                             &bull; Thực nhận: <span class="font-bold text-emerald-600">{{ number_format($order->paid_amount) }} đ</span>
-                                        @endif
-                                        @if ($order->transfer_reference)
-                                            &bull; Mã CK: <span class="font-mono">{{ $order->transfer_reference }}</span>
                                         @endif
                                     </div>
                                 </div>
@@ -337,68 +333,9 @@
             @endif
         </div>
 
-        <!-- Part 3: Group Bill Export / Reconciliation Form -->
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <h3 class="text-base font-bold text-slate-900">3. Đối soát &amp; Xuất Bill nhóm</h3>
-            <p class="mt-0.5 text-xs text-slate-500">Nhập hóa đơn tổng từ quán. Khi bấm "Đóng menu &amp; Xuất bill", bill được chốt lại và bạn có thể Clone sang menu mới hoặc Mở bill mới.</p>
-
-            <form method="POST" action="{{ route('menus.group-bill.update', $menu) }}" class="mt-4 space-y-4">
-                @csrf
-                @method('PUT')
-                <input type="hidden" name="bill_id" value="{{ $selectedBill->id }}">
-
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Tên đợt Bill</label>
-                        <input name="title" type="text" required value="{{ old('title', $selectedBill->title) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Ngày của Bill</label>
-                        <input name="bill_date" type="date" required value="{{ old('bill_date', $selectedBill->bill_date?->toDateString()) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Tổng bill quán gốc (VND)</label>
-                        <input name="actual_bill_amount" type="number" min="0" required value="{{ old('actual_bill_amount', $selectedBill->actual_bill_amount) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Phí ship / phụ phí (VND)</label>
-                        <input name="extra_fee" type="number" min="0" value="{{ old('extra_fee', $selectedBill->extra_fee) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Giảm giá / Voucher (VND)</label>
-                        <input name="discount_amount" type="number" min="0" value="{{ old('discount_amount', $selectedBill->discount_amount) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                    </div>
-                </div>
-
-                <div>
-                    <label class="mb-1 block text-xs font-semibold text-slate-700">Mã hóa đơn quán / Grab / ShopeeFood</label>
-                    <input name="bill_reference" type="text" value="{{ old('bill_reference', $selectedBill->bill_reference) }}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">
-                </div>
-
-                <div>
-                    <label class="mb-1 block text-xs font-semibold text-slate-700">Ghi chú đối soát</label>
-                    <textarea name="note" rows="2" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">{{ old('note', $selectedBill->note) }}</textarea>
-                </div>
-
-                <div class="flex flex-wrap items-center justify-end gap-2">
-                    <button type="submit" name="action" value="save"
-                            class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
-                        Lưu đối soát
-                    </button>
-                    <button type="submit" name="action" value="export_close"
-                            class="rounded-xl bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-purple-700">
-                        Đóng menu &amp; Xuất bill
-                    </button>
-                </div>
-            </form>
-        </div>
-
         @if ($unmatchedTransactions->isNotEmpty())
             <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-                <h3 class="text-base font-bold text-slate-900">4. Giao dịch SePay chưa khớp ({{ $unmatchedTransactions->count() }})</h3>
+                <h3 class="text-base font-bold text-slate-900">3. Giao dịch SePay chưa khớp ({{ $unmatchedTransactions->count() }})</h3>
                 <div class="mt-3 space-y-3">
                     @foreach ($unmatchedTransactions as $tx)
                         <div class="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between">

@@ -302,6 +302,17 @@
                                         {{ $menuCurrentlyOpen ? 'Đóng menu' : ($menuState === 'scheduled' ? 'Mở ngay' : 'Mở lại') }}
                                     </button>
                                 </form>
+
+                                <button type="button"
+                                        data-delete-url="{{ route('menus.destroy', $menu) }}"
+                                        data-menu-title="{{ $menu->title }}"
+                                        data-items-count="{{ $menu->items_count }}"
+                                        data-bills-count="{{ $menu->group_bills_count }}"
+                                        data-orders-count="{{ $menu->official_orders_count }}"
+                                        onclick="openDeleteMenuModal(this)"
+                                        class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                                    Xóa menu
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -317,4 +328,5 @@
     </div>
 
     @include('partials.clone-modal')
+    @include('partials.delete-menu-modal')
 @endsection

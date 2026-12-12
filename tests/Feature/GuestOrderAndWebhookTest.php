@@ -153,7 +153,10 @@ class GuestOrderAndWebhookTest extends TestCase
         $this->actingAs($user)
             ->get(route('menus.reconcile', $menu))
             ->assertOk()
-            ->assertSee('30% đường, không đá');
+            ->assertSee('30% đường, không đá')
+            ->assertDontSee('sepay_webhook')
+            ->assertDontSee('Mã CK:')
+            ->assertDontSee('FT2634512345');
     }
 
     public function test_system_disables_all_image_and_file_upload_forms_and_rejects_uploaded_files(): void
@@ -604,5 +607,122 @@ class GuestOrderAndWebhookTest extends TestCase
         ]);
 
         $this->assertSame(Order::STATUS_CONFIRMED, $order2->fresh()->payment_status);
+    }
+
+    public function test_double_submit_with_same_submission_token_creates_only_one_order(): void
+    {
+        [$user, $setting, $menu, $item, $bill] = $this->seedMenuWithWebhook();
+
+        $guestCookie = 'guest-double-click-token-1234567890123456';
+
+        // 1. Public menu renders submission_token and frontend submit guard
+        $pageResponse = $this->withCookie('guest_token', $guestCookie)
+            ->get(route('public.menu.show', $menu->share_token));
+
+        $pageResponse->assertOk()
+            ->assertSee('name="submission_token"', false)
+            ->assertSee('id="guest-order-submit-btn"', false)
+            ->assertSee('isSubmittingOrder', false)
+            ->assertSee('pageshow', false);
+
+        preg_match('/name="submission_token"[^>]*value="([^"]+)"/', $pageResponse->getContent(), $matches);
+        $this->assertNotEmpty($matches[1] ?? null, 'Expected hidden submission_token input on public menu page.');
+        $submissionToken = $matches[1];
+
+        // 2. Rapid double-submit with identical submission_token creates only ONE order
+        $payload = [
+            'submission_token' => $submissionToken,
+            'customer_name' => 'Minh Anh',
+            'note' => 'Ít đá',
+            'quantities' => [$item->id => 2],
+        ];
+
+        $firstResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $secondResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $this->assertSame(1, Order::count());
+        $order = Order::firstOrFail();
+        $this->assertCount(1, $order->items);
+        $this->assertSame(70000, $order->total_amount);
+
+        $expectedPayUrl = route('public.menu.orders.pay', [$menu->share_token, $order->order_code]);
+        $firstResponse->assertRedirect($expectedPayUrl);
+        $secondResponse->assertRedirect($expectedPayUrl);
+
+        // 3. Another guest with the same submission_token must NOT receive the first guest's order
+        $otherGuestCookie = 'other-guest-token-98765432109876543210';
+        $otherResponse = $this->withCookie('guest_token', $otherGuestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $this->assertSame(2, Order::count());
+        $otherOrder = Order::where('guest_token', $otherGuestCookie)->firstOrFail();
+        $this->assertNotSame($order->order_code, $otherOrder->order_code);
+        $otherResponse->assertRedirect(route('public.menu.orders.pay', [$menu->share_token, $otherOrder->order_code]));
+
+        // 4. Fresh submission_token from a new page load allows intentional second order for the same guest
+        $thirdResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), [
+                'submission_token' => (string) Str::uuid(),
+                'customer_name' => 'Minh Anh',
+                'note' => 'Ít đá',
+                'quantities' => [$item->id => 2],
+            ]);
+
+        $this->assertSame(3, Order::count());
+        $newestOrder = Order::orderByDesc('id')->firstOrFail();
+        $this->assertNotSame($order->order_code, $newestOrder->order_code);
+        $thirdResponse->assertRedirect(route('public.menu.orders.pay', [$menu->share_token, $newestOrder->order_code]));
+
+        // 5. If the original order is cancelled, reusing its submission_token creates a new order
+        $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.orders.cancel', [$menu->share_token, $order->order_code]))
+            ->assertRedirect();
+
+        $afterCancelResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $this->assertSame(4, Order::count());
+        $recreatedOrder = Order::orderByDesc('id')->firstOrFail();
+        $this->assertNotSame($order->order_code, $recreatedOrder->order_code);
+        $afterCancelResponse->assertRedirect(route('public.menu.orders.pay', [$menu->share_token, $recreatedOrder->order_code]));
+    }
+
+    public function test_rapid_duplicate_submit_without_submission_token_is_also_deduplicated(): void
+    {
+        [$user, $setting, $menu, $item, $bill] = $this->seedMenuWithWebhook();
+
+        $guestCookie = 'guest-no-token-double-submit-1234567890';
+        $payload = [
+            'customer_name' => 'Khách Bấm Nhanh',
+            'note' => 'Không đường',
+            'quantities' => [$item->id => 1],
+        ];
+
+        $firstResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $secondResponse = $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), $payload);
+
+        $this->assertSame(1, Order::count());
+        $order = Order::firstOrFail();
+
+        $expectedPayUrl = route('public.menu.orders.pay', [$menu->share_token, $order->order_code]);
+        $firstResponse->assertRedirect($expectedPayUrl);
+        $secondResponse->assertRedirect($expectedPayUrl);
+
+        // Different quantity/note creates a separate order even within the window
+        $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), [
+                'customer_name' => 'Khách Bấm Nhanh',
+                'note' => '50% đường',
+                'quantities' => [$item->id => 2],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(2, Order::count());
     }
 }
