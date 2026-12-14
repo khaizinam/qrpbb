@@ -2,29 +2,50 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
-use App\Models\UserSetting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
 class AuthController extends Controller
 {
+    public const MAX_FAILED_LOGIN_ATTEMPTS = 3;
+
+    public const LOGIN_IP_BLOCK_SECONDS = 3600; // 1 hour
+
     /**
      * Show the login form.
      */
-    public function showLogin(): View
+    public function showLogin(Request $request): View
     {
-        return view('auth.login');
+        $remainingSeconds = $this->remainingBlockSeconds((string) $request->ip());
+
+        return view('auth.login', [
+            'blockedRemainingMinutes' => $remainingSeconds > 0
+                ? max(1, (int) ceil($remainingSeconds / 60))
+                : 0,
+        ]);
     }
 
     /**
-     * Authenticate an existing user by username and password.
+     * Authenticate an existing user by username and password, blocking IP for 1 hour after 3 failed attempts.
      */
     public function login(Request $request): RedirectResponse
     {
+        $ip = (string) $request->ip();
+        $remainingSeconds = $this->remainingBlockSeconds($ip);
+
+        if ($remainingSeconds > 0) {
+            $remainingMinutes = max(1, (int) ceil($remainingSeconds / 60));
+
+            return redirect()->route('login')
+                ->withErrors([
+                    'username' => "IP của bạn đã bị khóa tạm thời do đăng nhập sai quá 3 lần. Vui lòng thử lại sau {$remainingMinutes} phút.",
+                ])
+                ->onlyInput('username');
+        }
+
         $credentials = $request->validate([
             'username' => ['required', 'string'],
             'password' => ['required', 'string'],
@@ -37,69 +58,53 @@ class AuthController extends Controller
             'username' => trim($credentials['username']),
             'password' => $credentials['password'],
         ], $request->boolean('remember'))) {
+            $attemptsKey = $this->loginAttemptsKey($ip);
+            $attempts = (int) Cache::get($attemptsKey, 0) + 1;
+
+            if ($attempts >= self::MAX_FAILED_LOGIN_ATTEMPTS) {
+                Cache::put(
+                    $this->loginBlockKey($ip),
+                    now()->timestamp + self::LOGIN_IP_BLOCK_SECONDS,
+                    self::LOGIN_IP_BLOCK_SECONDS,
+                );
+                Cache::forget($attemptsKey);
+
+                return back()
+                    ->withErrors([
+                        'username' => 'Bạn đã đăng nhập sai quá 3 lần. IP của bạn đã bị khóa trong 60 phút.',
+                    ])
+                    ->onlyInput('username');
+            }
+
+            Cache::put($attemptsKey, $attempts, self::LOGIN_IP_BLOCK_SECONDS);
+            $remainingAttempts = self::MAX_FAILED_LOGIN_ATTEMPTS - $attempts;
+
             return back()
-                ->withErrors(['username' => 'Tên đăng nhập hoặc mật khẩu không chính xác.'])
+                ->withErrors([
+                    'username' => "Tên đăng nhập hoặc mật khẩu không chính xác. Còn {$remainingAttempts} lần thử trước khi IP bị khóa 1 giờ.",
+                ])
                 ->onlyInput('username');
         }
+
+        if (Auth::user()?->isFrozen()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login')
+                ->withErrors([
+                    'username' => 'Tài khoản của bạn đã bị đóng băng. Vui lòng liên hệ quản trị viên.',
+                ])
+                ->onlyInput('username');
+        }
+
+        Cache::forget($this->loginAttemptsKey($ip));
+        Cache::forget($this->loginBlockKey($ip));
 
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard'))
             ->with('success', 'Đăng nhập thành công!');
-    }
-
-    /**
-     * Show the registration form.
-     */
-    public function showRegister(): View
-    {
-        return view('auth.register');
-    }
-
-    /**
-     * Register a new user with username, password, and password confirmation.
-     */
-    public function register(Request $request): RedirectResponse
-    {
-        $request->merge([
-            'username' => trim((string) $request->input('username', '')),
-        ]);
-
-        $validated = $request->validate([
-            'username' => ['required', 'string', 'min:3', 'max:50', 'alpha_dash:ascii', 'unique:users,username'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
-        ], [
-            'username.required' => 'Vui lòng nhập tên đăng nhập.',
-            'username.min' => 'Tên đăng nhập phải có ít nhất 3 ký tự.',
-            'username.max' => 'Tên đăng nhập tối đa 50 ký tự.',
-            'username.alpha_dash' => 'Tên đăng nhập chỉ được chứa chữ cái không dấu, số, dấu gạch ngang (-) hoặc gạch dưới (_).',
-            'username.unique' => 'Tên đăng nhập này đã được sử dụng.',
-            'password.required' => 'Vui lòng nhập mật khẩu.',
-            'password.min' => 'Mật khẩu phải có ít nhất 6 ký tự.',
-            'password.confirmed' => 'Mật khẩu nhập lại (repass) không khớp.',
-        ]);
-
-        $user = DB::transaction(function () use ($validated) {
-            $user = User::create([
-                'name' => $validated['username'],
-                'username' => $validated['username'],
-                'password' => $validated['password'],
-            ]);
-
-            UserSetting::create([
-                'user_id' => $user->id,
-                'sepay_webhook_token' => UserSetting::generateUniqueWebhookToken(),
-                'sepay_payment_prefix' => 'QR',
-            ]);
-
-            return $user;
-        });
-
-        Auth::login($user);
-        $request->session()->regenerate();
-
-        return redirect()->route('dashboard')
-            ->with('success', 'Đăng ký tài khoản thành công!');
     }
 
     /**
@@ -114,5 +119,34 @@ class AuthController extends Controller
 
         return redirect()->route('login')
             ->with('success', 'Bạn đã đăng xuất thành công.');
+    }
+
+    protected function loginAttemptsKey(string $ip): string
+    {
+        return 'login_ip_attempts:' . $ip;
+    }
+
+    protected function loginBlockKey(string $ip): string
+    {
+        return 'login_ip_blocked:' . $ip;
+    }
+
+    protected function remainingBlockSeconds(string $ip): int
+    {
+        $blockKey = $this->loginBlockKey($ip);
+        $blockedUntil = Cache::get($blockKey);
+
+        if (! is_numeric($blockedUntil)) {
+            return 0;
+        }
+
+        $remaining = (int) $blockedUntil - now()->timestamp;
+        if ($remaining <= 0) {
+            Cache::forget($blockKey);
+
+            return 0;
+        }
+
+        return $remaining;
     }
 }

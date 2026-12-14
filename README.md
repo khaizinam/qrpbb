@@ -1,3 +1,36 @@
+# Group Order QR
+
+Ứng dụng đặt món nhóm, thanh toán VietQR / SePay và đối soát đơn hàng.
+
+## Tạo tài khoản người dùng (Đăng ký User qua CLI)
+
+Chức năng tự đăng ký công khai trên web (`/register`) đã được **tắt** để tránh spam và phá hoại. Khi người dùng bấm **Đăng ký ngay** trên trang đăng nhập, hệ thống sẽ hiển thị thông báo:
+
+> `Liên hệ zalo 0846141788 để yêu cầu đăng ký`
+
+Quản trị viên tạo tài khoản mới bằng lệnh Artisan `createuser`:
+
+```bash
+# Tạo nhanh với username và password
+php artisan createuser <username> <password>
+
+# Chạy trong Docker container PHP
+docker exec qr-app-php php artisan createuser nguyenvana matkhau123
+
+# Hoặc bỏ trống password để nhập ẩn (tránh lưu mật khẩu trong bash history)
+docker exec -it qr-app-php php artisan createuser nguyenvana
+
+# Tùy chọn tên hiển thị (mặc định dùng username)
+docker exec qr-app-php php artisan createuser nguyenvana matkhau123 --name="Nguyễn Văn A"
+```
+
+### Quy định & Lưu ý
+- **`username`**: từ 3–50 ký tự, chỉ gồm chữ cái không dấu, số, dấu `-` hoặc `_`, không trùng lặp.
+- **`password`**: tối thiểu 6 ký tự.
+- Lệnh tự động khởi tạo kèm cấu hình mặc định trong bảng `user_settings` (`sepay_webhook_token` duy nhất và `sepay_payment_prefix = QR`).
+
+---
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 <p align="center">

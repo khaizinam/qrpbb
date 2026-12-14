@@ -108,11 +108,10 @@ class DashboardPaginationAndSearchTest extends TestCase
         // Default page 1 (20 per page, newest created_at first)
         $response = $this->get(route('dashboard'));
         $response->assertOk();
-        $response->assertViewHas('totalMenus', 1050);
-        $response->assertViewHas('openMenusCount', 100);
-        $response->assertViewHas('totalBillsCount', 1);
-        $response->assertViewHas('totalOfficialOrders', 2);
-        $response->assertViewHas('totalConfirmedAmount', 70000);
+        $response->assertDontSee('Tổng số Menu');
+        $response->assertDontSee('Tổng số đợt Bill');
+        $response->assertDontSee('Đơn chính thức');
+        $response->assertDontSee('Tiền đã xác nhận');
         $response->assertSee('Menu #1050');
         $response->assertSee('Menu #1031');
         $response->assertDontSee('Menu #1030');
@@ -320,5 +319,27 @@ class DashboardPaginationAndSearchTest extends TestCase
             ->assertOk()
             ->assertSee('Tạo menu lúc: 11/12/2026 08:25')
             ->assertSee('Đặt đơn lúc: 11/12/2026 10:30');
+    }
+
+    public function test_dashboard_filter_section_is_collapsed_by_default_and_shows_active_badge_when_filtered(): void
+    {
+        $user = $this->createUser('collapseuser');
+
+        $this->actingAs($user);
+
+        // Default view: filter panel collapsed, toggle rendered, no quick reset link
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('id="dashboard-menu-filter-toggle"', false)
+            ->assertSee('aria-expanded="false"', false)
+            ->assertSee('id="dashboard-menu-filter-panel" class="hidden', false)
+            ->assertDontSee('Xóa lọc');
+
+        // Filtered view: panel stays collapsed for height, shows active count badge and quick reset link
+        $this->get(route('dashboard', ['q' => 'Phở', 'status' => 'open']))
+            ->assertOk()
+            ->assertSee('id="dashboard-menu-filter-panel" class="hidden', false)
+            ->assertSee('bg-brand-600 px-1 text-[10px] font-bold text-white', false)
+            ->assertSee('Xóa lọc');
     }
 }

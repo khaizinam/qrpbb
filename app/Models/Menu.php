@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'bank_account_number',
     'bank_account_name',
     'is_open',
+    'is_starred',
     'opens_at',
     'closes_at',
     'closed_at',
@@ -40,6 +41,7 @@ class Menu extends Model
         return [
             'menu_date' => 'date',
             'is_open' => 'boolean',
+            'is_starred' => 'boolean',
             'opens_at' => 'datetime',
             'closes_at' => 'datetime',
             'closed_at' => 'datetime',

@@ -40,7 +40,7 @@ class MenuDeleteTest extends TestCase
         return $user;
     }
 
-    private function createMenuWithRelatedRecords(User $owner, string $title = 'Bún chả Hà Nội'): array
+    private function createMenuWithRelatedRecords(User $owner, string $title = 'Bún chả Hà Nội', bool $isStarred = false): array
     {
         $menu = Menu::create([
             'user_id' => $owner->id,
@@ -51,6 +51,7 @@ class MenuDeleteTest extends TestCase
             'bank_account_number' => '0123456789',
             'bank_account_name' => 'NGUYEN VAN A',
             'is_open' => true,
+            'is_starred' => $isStarred,
         ]);
 
         $item = MenuItem::create([
@@ -164,5 +165,88 @@ class MenuDeleteTest extends TestCase
             ->assertRedirect(route('login'));
 
         $this->assertDatabaseHas('menus', ['id' => $menu->id]);
+    }
+
+    public function test_starred_menu_cannot_be_deleted_until_star_is_disabled(): void
+    {
+        $owner = $this->createUserWithSetting('starowner');
+        [$menu, $item, $bill, $order, $orderItem, $transaction] = $this->createMenuWithRelatedRecords($owner, 'Cơm gà xối mỡ', true);
+
+        // Dashboard disables the delete button for starred menus
+        $this->actingAs($owner)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Menu đang gắn sao — vui lòng tắt gắn sao trước khi xóa vĩnh viễn')
+            ->assertDontSee('data-delete-url="' . route('menus.destroy', $menu) . '"', false);
+
+        // Direct DELETE request is rejected and keeps all records intact
+        $this->actingAs($owner)
+            ->delete(route('menus.destroy', $menu))
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('menus', ['id' => $menu->id, 'is_starred' => true]);
+        $this->assertDatabaseHas('menu_items', ['id' => $item->id]);
+        $this->assertDatabaseHas('group_bills', ['id' => $bill->id]);
+        $this->assertDatabaseHas('orders', ['id' => $order->id]);
+        $this->assertDatabaseHas('order_items', ['id' => $orderItem->id]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'id' => $transaction->id,
+            'matched_order_id' => $order->id,
+        ]);
+
+        // Unstar the menu first
+        $this->actingAs($owner)
+            ->post(route('menus.toggle-star', $menu))
+            ->assertRedirect();
+
+        $this->assertFalse($menu->fresh()->is_starred);
+
+        // Now permanent deletion succeeds and cleans up child records
+        $this->actingAs($owner)
+            ->delete(route('menus.destroy', $menu))
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('menus', ['id' => $menu->id]);
+        $this->assertDatabaseMissing('menu_items', ['id' => $item->id]);
+        $this->assertDatabaseMissing('group_bills', ['id' => $bill->id]);
+        $this->assertDatabaseMissing('orders', ['id' => $order->id]);
+        $this->assertDatabaseMissing('order_items', ['id' => $orderItem->id]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'id' => $transaction->id,
+            'matched_order_id' => null,
+        ]);
+    }
+
+    public function test_delete_rolls_back_all_menu_and_child_data_when_an_error_occurs(): void
+    {
+        $owner = $this->createUserWithSetting('rollbackuser');
+        [$menu, $item, $bill, $order, $orderItem, $transaction] = $this->createMenuWithRelatedRecords($owner, 'Lẩu thái hải sản');
+
+        // Simulate a failure at the very last step (after child records are deleted inside the transaction)
+        Menu::deleting(function () {
+            throw new \RuntimeException('Simulated database error during menu delete');
+        });
+
+        try {
+            $this->actingAs($owner)
+                ->delete(route('menus.destroy', $menu))
+                ->assertRedirect(route('dashboard'))
+                ->assertSessionHas('error');
+        } finally {
+            Menu::flushEventListeners();
+        }
+
+        // Verify the transaction rolled back every single change
+        $this->assertDatabaseHas('menus', ['id' => $menu->id]);
+        $this->assertDatabaseHas('menu_items', ['id' => $item->id]);
+        $this->assertDatabaseHas('group_bills', ['id' => $bill->id]);
+        $this->assertDatabaseHas('orders', ['id' => $order->id]);
+        $this->assertDatabaseHas('order_items', ['id' => $orderItem->id]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'id' => $transaction->id,
+            'matched_order_id' => $order->id,
+        ]);
     }
 }

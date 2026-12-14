@@ -41,6 +41,14 @@
                                 Tự khóa: {{ $menu->closes_at->format('d/m H:i') }}
                             </span>
                         @endif
+                        @if ($menu->is_starred)
+                            <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                <svg class="h-3.5 w-3.5 fill-amber-500 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                </svg>
+                                Ngân hàng mẫu
+                            </span>
+                        @endif
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -55,6 +63,25 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    <form method="POST" action="{{ route('menus.toggle-star', $menu) }}">
+                        @csrf
+                        <button type="submit"
+                                title="{{ $menu->is_starred ? 'Đang chia sẻ trong Ngân hàng Menu mẫu — bấm để bỏ dấu sao' : 'Đánh dấu sao để chia sẻ vào Ngân hàng Menu mẫu' }}"
+                                class="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-semibold transition {{ $menu->is_starred ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50/50 hover:text-amber-700' }}">
+                            @if ($menu->is_starred)
+                                <svg class="h-3.5 w-3.5 fill-amber-500 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                </svg>
+                                <span>Đã gắn sao</span>
+                            @else
+                                <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
+                                </svg>
+                                <span>Gắn sao (Chia sẻ mẫu)</span>
+                            @endif
+                        </button>
+                    </form>
+
                     <a href="{{ route('menus.reconcile', $menu) }}"
                        class="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
                         Tổng hợp &amp; Đối soát Bill
@@ -286,6 +313,19 @@
                     <label class="mb-1 block text-sm font-medium text-slate-700">Mô tả</label>
                     <textarea name="description" rows="2" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">{{ old('description', $menu->description) }}</textarea>
                 </div>
+
+                <label class="flex items-start gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/60 p-3.5 text-sm text-slate-800 cursor-pointer">
+                    <input type="hidden" name="is_starred" value="0">
+                    <input type="checkbox"
+                           name="is_starred"
+                           value="1"
+                           {{ old('is_starred', $menu->is_starred) ? 'checked' : '' }}
+                           class="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500">
+                    <span>
+                        <span class="font-semibold text-slate-900">Đánh dấu sao (Chia sẻ vào Ngân hàng Menu mẫu)</span>
+                        <span class="mt-0.5 block text-xs text-slate-600">Cho phép người dùng khác tìm thấy và clone nhanh danh sách món của menu này khi tạo menu mới (không chia sẻ đơn hàng hay thông tin ngân hàng).</span>
+                    </span>
+                </label>
 
                 <div class="flex justify-end">
                     <button type="submit" class="rounded-xl border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">

@@ -55,130 +55,145 @@
         </div>
     @endif
 
-    <!-- Stats Grid -->
-    <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tổng số Menu</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalMenus) }}</div>
-            <div class="mt-1 text-xs text-slate-500">Đang mở: <span class="font-semibold text-emerald-600">{{ number_format($openMenusCount) }}</span></div>
-        </div>
-
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tổng số đợt Bill</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalBillsCount) }}</div>
-            <div class="mt-1 text-xs text-slate-500">1 menu có thể dùng lại nhiều bill</div>
-        </div>
-
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Đơn chính thức</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">{{ number_format($totalOfficialOrders) }}</div>
-            <div class="mt-1 text-xs text-slate-500">Không tính đơn tạm chờ QR</div>
-        </div>
-
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tiền đã xác nhận</div>
-            <div class="mt-2 text-2xl font-bold text-emerald-600">{{ number_format($totalConfirmedAmount) }} đ</div>
-            <div class="mt-1 text-xs text-slate-500">SePay: {{ $setting?->sepay_enabled ? 'Đang bật' : 'Chưa bật' }}</div>
-        </div>
-    </div>
-
     <!-- Menus List -->
+    @php
+        $activeFilterCount = collect([
+            $filters['q'] !== '',
+            $filters['created_from'] !== '',
+            $filters['created_to'] !== '',
+            $filters['status'] !== 'all',
+            $filters['sort'] !== 'created_desc',
+            $filters['per_page'] !== 20,
+        ])->filter()->count();
+    @endphp
     <div class="rounded-2xl border border-slate-200 bg-white shadow-2xs">
         <div class="border-b border-slate-200 px-5 py-4">
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">Danh sách Menu đặt món</h3>
                     <p class="text-xs text-slate-500">Các menu đã đóng hoặc đã xuất bill có thể Clone nhanh sang ngày/tiêu đề mới hoặc Mở bill mới để tái sử dụng.</p>
                 </div>
-                <div class="text-xs font-medium text-slate-500">
-                    @if ($menus->total() > 0)
-                        Hiển thị <span class="font-semibold text-slate-900">{{ number_format($menus->firstItem()) }}–{{ number_format($menus->lastItem()) }}</span>
-                        / <span class="font-semibold text-slate-900">{{ number_format($menus->total()) }}</span> menu
-                    @else
-                        0 menu
+                <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+                    <div class="text-xs font-medium text-slate-500">
+                        @if ($menus->total() > 0)
+                            Hiển thị <span class="font-semibold text-slate-900">{{ number_format($menus->firstItem()) }}–{{ number_format($menus->lastItem()) }}</span>
+                            / <span class="font-semibold text-slate-900">{{ number_format($menus->total()) }}</span> menu
+                        @else
+                            0 menu
+                        @endif
+                    </div>
+
+                    <button type="button"
+                            id="dashboard-menu-filter-toggle"
+                            aria-expanded="false"
+                            aria-controls="dashboard-menu-filter-panel"
+                            onclick="toggleDashboardMenuFilters()"
+                            class="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition {{ $activeFilterCount > 0 ? 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' }}">
+                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                        </svg>
+                        <span>Bộ lọc</span>
+                        @if ($activeFilterCount > 0)
+                            <span class="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
+                                {{ $activeFilterCount }}
+                            </span>
+                        @endif
+                        <svg id="dashboard-menu-filter-chevron" class="h-3.5 w-3.5 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </button>
+
+                    @if ($activeFilterCount > 0)
+                        <a href="{{ route('dashboard') }}"
+                           title="Đặt lại bộ lọc"
+                           class="inline-flex items-center rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
+                            Xóa lọc
+                        </a>
                     @endif
                 </div>
             </div>
 
-            <!-- Search, Filter, Sort & Page Size Form -->
-            <form method="GET" action="{{ route('dashboard') }}" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
-                <div class="sm:col-span-2 lg:col-span-3">
-                    <label for="filter-q" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tên menu</label>
-                    <input id="filter-q"
-                           name="q"
-                           type="text"
-                           value="{{ $filters['q'] }}"
-                           placeholder="Tìm theo tên menu..."
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                </div>
+            <!-- Collapsible Search, Filter, Sort & Page Size Form -->
+            <div id="dashboard-menu-filter-panel" class="hidden mt-4 border-t border-slate-100 pt-4">
+                <form method="GET" action="{{ route('dashboard') }}" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
+                    <div class="sm:col-span-2 lg:col-span-3">
+                        <label for="filter-q" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tên menu</label>
+                        <input id="filter-q"
+                               name="q"
+                               type="text"
+                               value="{{ $filters['q'] }}"
+                               placeholder="Tìm theo tên menu..."
+                               class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                    </div>
 
-                <div class="lg:col-span-2">
-                    <label for="filter-created-from" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo từ</label>
-                    <input id="filter-created-from"
-                           name="created_from"
-                           type="date"
-                           value="{{ $filters['created_from'] }}"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                </div>
+                    <div class="lg:col-span-2">
+                        <label for="filter-created-from" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo từ</label>
+                        <input id="filter-created-from"
+                               name="created_from"
+                               type="date"
+                               value="{{ $filters['created_from'] }}"
+                               class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                    </div>
 
-                <div class="lg:col-span-2">
-                    <label for="filter-created-to" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo đến</label>
-                    <input id="filter-created-to"
-                           name="created_to"
-                           type="date"
-                           value="{{ $filters['created_to'] }}"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                </div>
+                    <div class="lg:col-span-2">
+                        <label for="filter-created-to" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ngày tạo đến</label>
+                        <input id="filter-created-to"
+                               name="created_to"
+                               type="date"
+                               value="{{ $filters['created_to'] }}"
+                               class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                    </div>
 
-                <div class="lg:col-span-2">
-                    <label for="filter-sort" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Sắp xếp</label>
-                    <select id="filter-sort"
-                            name="sort"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                        @foreach ($sortOptions as $sortValue => $sortLabel)
-                            <option value="{{ $sortValue }}" {{ $filters['sort'] === $sortValue ? 'selected' : '' }}>
-                                {{ $sortLabel }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="lg:col-span-1">
-                    <label for="filter-status" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Trạng thái</label>
-                    <select id="filter-status"
-                            name="status"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                        <option value="all" {{ $filters['status'] === 'all' ? 'selected' : '' }}>Tất cả</option>
-                        <option value="open" {{ $filters['status'] === 'open' ? 'selected' : '' }}>Đang mở</option>
-                        <option value="scheduled" {{ $filters['status'] === 'scheduled' ? 'selected' : '' }}>Chờ mở</option>
-                        <option value="closed" {{ $filters['status'] === 'closed' ? 'selected' : '' }}>Đã đóng</option>
-                    </select>
-                </div>
-
-                <div class="lg:col-span-2 flex items-end gap-2">
-                    <div class="w-20 shrink-0">
-                        <label for="filter-per-page" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">/ trang</label>
-                        <select id="filter-per-page"
-                                name="per_page"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
-                            @foreach ($perPageOptions as $size)
-                                <option value="{{ $size }}" {{ $filters['per_page'] === $size ? 'selected' : '' }}>{{ $size }}</option>
+                    <div class="lg:col-span-2">
+                        <label for="filter-sort" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Sắp xếp</label>
+                        <select id="filter-sort"
+                                name="sort"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                            @foreach ($sortOptions as $sortValue => $sortLabel)
+                                <option value="{{ $sortValue }}" {{ $filters['sort'] === $sortValue ? 'selected' : '' }}>
+                                    {{ $sortLabel }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
-                    <button type="submit"
-                            class="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800">
-                        Lọc
-                    </button>
-                    @if ($hasActiveFilters || $filters['sort'] !== 'created_desc' || $filters['per_page'] !== 20)
-                        <a href="{{ route('dashboard') }}"
-                           title="Đặt lại bộ lọc"
-                           class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
-                            Xóa
-                        </a>
-                    @endif
-                </div>
-            </form>
+
+                    <div class="lg:col-span-1">
+                        <label for="filter-status" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Trạng thái</label>
+                        <select id="filter-status"
+                                name="status"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                            <option value="all" {{ $filters['status'] === 'all' ? 'selected' : '' }}>Tất cả</option>
+                            <option value="open" {{ $filters['status'] === 'open' ? 'selected' : '' }}>Đang mở</option>
+                            <option value="scheduled" {{ $filters['status'] === 'scheduled' ? 'selected' : '' }}>Chờ mở</option>
+                            <option value="closed" {{ $filters['status'] === 'closed' ? 'selected' : '' }}>Đã đóng</option>
+                        </select>
+                    </div>
+
+                    <div class="lg:col-span-2 flex items-end gap-2">
+                        <div class="w-20 shrink-0">
+                            <label for="filter-per-page" class="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">/ trang</label>
+                            <select id="filter-per-page"
+                                    name="per_page"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                                @foreach ($perPageOptions as $size)
+                                    <option value="{{ $size }}" {{ $filters['per_page'] === $size ? 'selected' : '' }}>{{ $size }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button type="submit"
+                                class="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800">
+                            Lọc
+                        </button>
+                        @if ($activeFilterCount > 0)
+                            <a href="{{ route('dashboard') }}"
+                               title="Đặt lại bộ lọc"
+                               class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
+                                Xóa
+                            </a>
+                        @endif
+                    </div>
+                </form>
+            </div>
         </div>
 
         @if ($menus->isEmpty())
@@ -238,6 +253,14 @@
                                             Khóa: {{ $menu->closes_at->format('d/m H:i') }}
                                         </span>
                                     @endif
+                                    @if ($menu->is_starred)
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                            <svg class="h-3.5 w-3.5 fill-amber-500 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                                                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                            </svg>
+                                            Ngân hàng mẫu
+                                        </span>
+                                    @endif
                                     @if ($latestBill && $latestBill->status === 'closed')
                                         <span class="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
                                             Bill gần nhất đã xuất
@@ -265,6 +288,25 @@
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2">
+                                <form method="POST" action="{{ route('menus.toggle-star', $menu) }}">
+                                    @csrf
+                                    <button type="submit"
+                                            title="{{ $menu->is_starred ? 'Đang chia sẻ trong Ngân hàng Menu mẫu — bấm để bỏ dấu sao' : 'Đánh dấu sao để chia sẻ vào Ngân hàng Menu mẫu' }}"
+                                            class="inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition {{ $menu->is_starred ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/50 hover:text-amber-700' }}">
+                                        @if ($menu->is_starred)
+                                            <svg class="h-3.5 w-3.5 fill-amber-500 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                                                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                            </svg>
+                                            <span>Đã gắn sao</span>
+                                        @else
+                                            <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
+                                            </svg>
+                                            <span>Gắn sao</span>
+                                        @endif
+                                    </button>
+                                </form>
+
                                 <a href="{{ route('menus.edit', $menu) }}"
                                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                                     Quản lý món
@@ -303,16 +345,26 @@
                                     </button>
                                 </form>
 
-                                <button type="button"
-                                        data-delete-url="{{ route('menus.destroy', $menu) }}"
-                                        data-menu-title="{{ $menu->title }}"
-                                        data-items-count="{{ $menu->items_count }}"
-                                        data-bills-count="{{ $menu->group_bills_count }}"
-                                        data-orders-count="{{ $menu->official_orders_count }}"
-                                        onclick="openDeleteMenuModal(this)"
-                                        class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100">
-                                    Xóa menu
-                                </button>
+                                @if ($menu->is_starred)
+                                    <button type="button"
+                                            disabled
+                                            aria-disabled="true"
+                                            title="Menu đang gắn sao — vui lòng tắt gắn sao trước khi xóa vĩnh viễn"
+                                            class="cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400">
+                                        Xóa menu
+                                    </button>
+                                @else
+                                    <button type="button"
+                                            data-delete-url="{{ route('menus.destroy', $menu) }}"
+                                            data-menu-title="{{ $menu->title }}"
+                                            data-items-count="{{ $menu->items_count }}"
+                                            data-bills-count="{{ $menu->group_bills_count }}"
+                                            data-orders-count="{{ $menu->official_orders_count }}"
+                                            onclick="openDeleteMenuModal(this)"
+                                            class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                                        Xóa menu
+                                    </button>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -329,4 +381,19 @@
 
     @include('partials.clone-modal')
     @include('partials.delete-menu-modal')
+
+    <script>
+        function toggleDashboardMenuFilters() {
+            const panel = document.getElementById('dashboard-menu-filter-panel');
+            const toggle = document.getElementById('dashboard-menu-filter-toggle');
+            const chevron = document.getElementById('dashboard-menu-filter-chevron');
+            if (!panel || !toggle) return;
+
+            const isHidden = panel.classList.toggle('hidden');
+            toggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            if (chevron) {
+                chevron.classList.toggle('rotate-180', !isHidden);
+            }
+        }
+    </script>
 @endsection

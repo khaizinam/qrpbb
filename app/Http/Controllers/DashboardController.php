@@ -22,7 +22,7 @@ class DashboardController extends Controller
     ];
 
     /**
-     * Show the authenticated user's dashboard with scalable SQL stats, filtering, sorting, and pagination.
+     * Show the authenticated user's dashboard with scalable filtering, sorting, and pagination.
      */
     public function index(Request $request): View
     {
@@ -57,37 +57,6 @@ class DashboardController extends Controller
         if (! in_array($perPage, self::ALLOWED_PER_PAGE, true)) {
             $perPage = 20;
         }
-
-        // Summary stats computed purely in SQL so >1,000 menus stay O(1) in PHP memory
-        $totalMenus = $user->menus()->count();
-
-        $openMenusCount = $user->menus()
-            ->where('is_open', true)
-            ->where(fn ($query) => $query->whereNull('opens_at')->orWhere('opens_at', '<=', $now))
-            ->where(fn ($query) => $query->whereNull('closes_at')->orWhere('closes_at', '>', $now))
-            ->count();
-
-        $totalBillsCount = GroupBill::query()
-            ->join('menus', 'menus.id', '=', 'group_bills.menu_id')
-            ->where('menus.user_id', $user->id)
-            ->count();
-
-        $orderStats = Order::query()
-            ->join('menus', 'menus.id', '=', 'orders.menu_id')
-            ->where('menus.user_id', $user->id)
-            ->whereIn('orders.payment_status', Order::OFFICIAL_STATUSES)
-            ->selectRaw(
-                'COUNT(orders.id) AS official_orders_count, '
-                . 'COALESCE(SUM(CASE '
-                . 'WHEN orders.payment_status = ? THEN COALESCE(orders.paid_amount, orders.total_amount, 0) '
-                . 'WHEN orders.payment_status = ? THEN COALESCE(orders.paid_amount, 0) '
-                . 'ELSE 0 END), 0) AS confirmed_amount',
-                [Order::STATUS_CONFIRMED, Order::STATUS_MISMATCH]
-            )
-            ->first();
-
-        $totalOfficialOrders = (int) ($orderStats->official_orders_count ?? 0);
-        $totalConfirmedAmount = (int) ($orderStats->confirmed_amount ?? 0);
 
         // Build scalable paginated menu query
         $menusQuery = $user->menus()
@@ -155,11 +124,6 @@ class DashboardController extends Controller
             'user' => $user,
             'setting' => $user->setting,
             'menus' => $menus,
-            'totalMenus' => $totalMenus,
-            'openMenusCount' => $openMenusCount,
-            'totalBillsCount' => $totalBillsCount,
-            'totalOfficialOrders' => $totalOfficialOrders,
-            'totalConfirmedAmount' => $totalConfirmedAmount,
             'filters' => [
                 'q' => $search,
                 'created_from' => $createdFrom?->toDateString() ?? '',

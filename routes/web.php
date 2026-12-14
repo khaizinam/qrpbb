@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MenuController;
@@ -19,8 +20,6 @@ Route::get('/', function () {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->name('login.store');
-    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->name('register.store');
 });
 
 Route::middleware('auth')->group(function () {
@@ -34,13 +33,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/access/verify', [UserSettingController::class, 'verifyAccessPassword'])->name('access.verify.post');
 
     // Menu & Item management
+    Route::get('/menu-bank', [MenuController::class, 'bankPage'])->name('menu-bank.index');
     Route::get('/menus/create', [MenuController::class, 'create'])->name('menus.create');
+    Route::get('/menus/bank', [MenuController::class, 'bank'])->name('menus.bank');
+    Route::get('/menus/bank/{menu}/items', [MenuController::class, 'bankItems'])->name('menus.bank.items');
     Route::post('/menus', [MenuController::class, 'store'])->name('menus.store');
     Route::get('/menus/{menu}/edit', [MenuController::class, 'edit'])->name('menus.edit');
     Route::put('/menus/{menu}', [MenuController::class, 'update'])->name('menus.update');
     Route::delete('/menus/{menu}', [MenuController::class, 'destroy'])->name('menus.destroy');
     Route::post('/menus/{menu}/clone', [MenuController::class, 'clone'])->name('menus.clone');
     Route::post('/menus/{menu}/new-bill', [MenuController::class, 'newBill'])->name('menus.new-bill');
+    Route::post('/menus/{menu}/toggle-star', [MenuController::class, 'toggleStar'])->name('menus.toggle-star');
     Route::post('/menus/{menu}/toggle-status', [MenuController::class, 'toggleStatus'])
         ->middleware('access.password')
         ->name('menus.toggle-status');
@@ -58,6 +61,15 @@ Route::middleware('auth')->group(function () {
         Route::delete('/menus/{menu}/orders/{order}', [ReconcileController::class, 'destroyDraft'])->name('menus.orders.destroy');
         Route::post('/menus/{menu}/transactions/{transaction}/match', [ReconcileController::class, 'matchTransaction'])->name('menus.transactions.match');
         Route::put('/menus/{menu}/group-bill', [ReconcileController::class, 'upsertGroupBill'])->name('menus.group-bill.update');
+    });
+
+    // Superadmin Management (role = 0 only)
+    Route::prefix('admin')->name('admin.')->middleware('superadmin')->group(function () {
+        Route::get('/users', [AdminController::class, 'users'])->name('users.index');
+        Route::post('/users', [AdminController::class, 'storeUser'])->name('users.store');
+        Route::patch('/users/{user}/password', [AdminController::class, 'updateUserPassword'])->name('users.password');
+        Route::post('/users/{user}/toggle-freeze', [AdminController::class, 'toggleFreezeUser'])->name('users.toggle-freeze');
+        Route::get('/menus', [AdminController::class, 'menus'])->name('menus.index');
     });
 });
 
