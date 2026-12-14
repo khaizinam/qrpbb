@@ -58,6 +58,14 @@ class ReconcileController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $cancelledOrders = Order::query()
+            ->where('menu_id', $menu->id)
+            ->where('group_bill_id', $selectedBill->id)
+            ->where('payment_status', Order::STATUS_CANCELLED)
+            ->with('items')
+            ->orderByDesc('id')
+            ->get();
+
         $itemSummary = [];
         foreach ($officialOrders as $order) {
             foreach ($order->items as $item) {
@@ -107,6 +115,7 @@ class ReconcileController extends Controller
             'selectedBill' => $selectedBill,
             'officialOrders' => $officialOrders,
             'draftOrders' => $draftOrders,
+            'cancelledOrders' => $cancelledOrders,
             'itemSummary' => array_values($itemSummary),
             'unmatchedTransactions' => $unmatchedTransactions,
             'matchableOrders' => $matchableOrders,
@@ -144,35 +153,6 @@ class ReconcileController extends Controller
             'menu' => $menu,
             'bill_id' => $order->group_bill_id,
         ])->with('success', 'Đã cập nhật trạng thái đơn ' . $order->order_code . '.');
-    }
-
-    /**
-     * Delete an unpaid draft order (awaiting_payment) from the bill.
-     */
-    public function destroyDraft(Menu $menu, Order $order): RedirectResponse
-    {
-        $this->authorize('update', $menu);
-        abort_unless($order->menu_id === $menu->id, 404);
-
-        if ($order->payment_status !== Order::STATUS_AWAITING_PAYMENT) {
-            return redirect()->route('menus.reconcile', [
-                'menu' => $menu,
-                'bill_id' => $order->group_bill_id,
-            ])->withErrors(['order' => 'Chỉ có thể xóa đơn nháp chưa thanh toán.']);
-        }
-
-        $billId = $order->group_bill_id;
-        $orderCode = $order->order_code;
-
-        DB::transaction(function () use ($order) {
-            $order->items()->delete();
-            $order->delete();
-        });
-
-        return redirect()->route('menus.reconcile', [
-            'menu' => $menu,
-            'bill_id' => $billId,
-        ])->with('success', 'Đã xóa đơn nháp ' . $orderCode . '.');
     }
 
     /**

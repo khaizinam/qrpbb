@@ -146,10 +146,15 @@
                     <span class="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
                         {{ $draftOrders->count() }} đơn nháp chưa thanh toán
                     </span>
+                    @if ($cancelledOrders->isNotEmpty())
+                        <span class="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600">
+                            {{ $cancelledOrders->count() }} đơn đã hủy
+                        </span>
+                    @endif
                 </div>
             </div>
 
-            @if ($officialOrders->isEmpty() && $draftOrders->isEmpty())
+            @if ($officialOrders->isEmpty() && $draftOrders->isEmpty() && $cancelledOrders->isEmpty())
                 <p class="text-sm text-slate-500">Chưa có đơn hàng nào trong bill này.</p>
             @endif
 
@@ -247,7 +252,7 @@
                                 Đơn nháp chưa thanh toán ({{ $draftOrders->count() }})
                             </h4>
                             <p class="text-xs text-slate-500">
-                                Khách đã chọn món nhưng chưa hoàn tất chuyển khoản. Bạn có thể gửi lại link checkout để khách thanh toán hoặc xóa đơn nháp.
+                                Khách đã chọn món nhưng chưa hoàn tất chuyển khoản. Bạn có thể gửi lại link checkout để khách thanh toán.
                             </p>
                         </div>
                         <span class="rounded-lg bg-amber-100/80 px-2.5 py-1 text-xs font-semibold text-amber-900">
@@ -314,14 +319,87 @@
                                            class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
                                             Mở checkout
                                         </a>
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
 
-                                        <form method="POST" action="{{ route('menus.orders.destroy', [$menu, $draft]) }}">
+            @if ($cancelledOrders->isNotEmpty())
+                <div class="{{ ($officialOrders->isNotEmpty() || $draftOrders->isNotEmpty()) ? 'border-t border-slate-200 pt-5' : '' }}">
+                    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-700">
+                                Đơn đã hủy ({{ $cancelledOrders->count() }})
+                            </h4>
+                            <p class="text-xs text-slate-500">
+                                Các đơn đã hủy được lưu giữ để tra cứu đối soát và không tính vào tổng bill. Bạn có thể đổi lại trạng thái nếu cần khôi phục.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3">
+                        @foreach ($cancelledOrders as $cancelled)
+                            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                                    <div class="space-y-1.5">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="rounded-md bg-slate-200 px-2 py-0.5 font-mono text-xs font-bold text-slate-700">{{ $cancelled->order_code }}</span>
+                                            <span class="text-sm font-bold text-slate-800">{{ $cancelled->customer_name }}</span>
+                                            <span class="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                                {{ $cancelled->statusLabel() }}
+                                            </span>
+                                            @if ($cancelled->created_at)
+                                                <span class="text-xs text-slate-500">
+                                                    &bull; Tạo lúc {{ $cancelled->created_at->format('d/m/Y H:i') }}
+                                                </span>
+                                            @endif
+                                        </div>
+
+                                        @if ($cancelled->note)
+                                            <div class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">
+                                                <span class="font-semibold">Ghi chú của khách:</span> {{ $cancelled->note }}
+                                            </div>
+                                        @endif
+
+                                        <ul class="space-y-0.5 text-xs text-slate-600">
+                                            @foreach ($cancelled->items as $item)
+                                                <li>
+                                                    &bull; {{ $item->item_name_snapshot }} &times; {{ $item->quantity }} = {{ number_format($item->line_total) }} đ
+                                                    @if ($item->note)
+                                                        <span class="text-slate-500 italic">({{ $item->note }})</span>
+                                                    @endif
+                                                </li>
+                                            @endforeach
+                                        </ul>
+
+                                        <div class="text-xs text-slate-600">
+                                            Tổng đơn: <span class="font-bold text-slate-800">{{ number_format($cancelled->total_amount) }} đ</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex flex-col items-start gap-2 lg:items-end">
+                                        <form method="POST" action="{{ route('menus.orders.payment', [$menu, $cancelled]) }}" class="flex flex-wrap items-center gap-2 lg:max-w-md">
                                             @csrf
-                                            @method('DELETE')
+                                            @method('PATCH')
+                                            <select name="payment_status" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+                                                <option value="cancelled" selected>Hủy đơn</option>
+                                                <option value="confirmed">Khôi phục: Đã thanh toán</option>
+                                                <option value="pending_confirmation">Khôi phục: Chờ duyệt CK</option>
+                                                <option value="mismatch">Khôi phục: Lệch số tiền</option>
+                                                <option value="unpaid">Khôi phục: Chưa thanh toán</option>
+                                            </select>
+                                            <input name="paid_amount"
+                                                   type="number"
+                                                   min="0"
+                                                   value="{{ $cancelled->paid_amount ?? $cancelled->total_amount }}"
+                                                   placeholder="Thực nhận"
+                                                   class="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
                                             <button type="submit"
-                                                    onclick='return confirm(@json("Xóa đơn nháp {$draft->order_code} của {$draft->customer_name}?"))'
-                                                    class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
-                                                Xóa đơn nháp
+                                                    class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                                                Cập nhật
                                             </button>
                                         </form>
                                     </div>

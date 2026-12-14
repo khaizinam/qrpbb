@@ -123,21 +123,25 @@
                                     <span class="font-mono font-bold text-brand-700">{{ $order->order_code }}</span>.
                                 </p>
 
-                                <div class="my-5 flex flex-col items-center gap-3">
+                                <div class="my-5 flex flex-col items-center gap-3 w-full">
                                     <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-                                        <img src="{{ $vietQrUrl }}"
+                                        <img id="vietqr-image"
+                                             src="{{ $vietQrUrl }}"
                                              alt="VietQR {{ $order->order_code }}"
+                                             style="-webkit-touch-callout: default;"
                                              class="h-60 w-60 rounded-xl object-contain sm:h-64 sm:w-64">
                                     </div>
                                     <a id="download-qr-btn"
                                        href="{{ $qrDownloadUrl }}"
                                        download="VietQR-{{ $order->order_code }}.png"
+                                       onclick="return handleQrDownload(event)"
                                        class="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">
                                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
                                         </svg>
-                                        Tải ảnh mã QR
+                                        <span id="download-qr-btn-label">Tải ảnh mã QR</span>
                                     </a>
+                                    <div id="qr-download-inline-feedback" class="hidden max-w-sm rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-center text-[11px] text-indigo-800"></div>
                                 </div>
 
                                 <!-- Structured Bank Details with Copy Buttons -->
@@ -300,13 +304,426 @@
         </div>
     </main>
 
+    @if ($vietQrUrl)
+        <!-- Dedicated Mobile / iPhone Safari QR Save Bottom-Sheet Modal -->
+        <div id="mobile-qr-modal"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="mobile-qr-modal-title"
+             onclick="if (event.target === this) closeMobileQrModal()"
+             class="fixed inset-0 z-50 hidden items-end justify-center bg-slate-900/70 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+            <div class="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
+                            Dành riêng cho Điện thoại &amp; iPhone Safari
+                        </span>
+                        <h3 id="mobile-qr-modal-title" class="mt-1.5 text-base font-bold text-slate-900">
+                            Lưu mã VietQR vào Thư viện ảnh
+                        </h3>
+                    </div>
+                    <button type="button"
+                            onclick="closeMobileQrModal()"
+                            aria-label="Đóng"
+                            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- High-contrast QR frame optimized for long-press Save to Photos & screenshots -->
+                <div class="mt-4 flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div class="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                        <img id="mobile-qr-modal-img"
+                             data-src="{{ $qrInlineUrl }}"
+                             alt="VietQR {{ $order->order_code }}"
+                             style="-webkit-touch-callout: default; user-select: none;"
+                             onerror="handleModalQrError(this)"
+                             class="h-64 w-64 rounded-xl object-contain">
+                    </div>
+
+                    <div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+                        <span class="font-bold text-slate-900">{{ number_format($order->total_amount) }} đ</span>
+                        <span class="text-slate-300">&bull;</span>
+                        <span class="font-mono font-bold text-brand-700">{{ $order->order_code }}</span>
+                    </div>
+
+                    <p id="mobile-qr-instructions" class="mt-2.5 text-center text-xs leading-relaxed text-slate-600">
+                        Nhấn giữ trực tiếp vào mã QR ở trên rồi chọn <strong class="text-slate-900">Lưu vào Ảnh</strong> (iPhone) hoặc <strong class="text-slate-900">Tải hình ảnh xuống</strong> (Android), hoặc dùng các nút bên dưới.
+                    </p>
+                </div>
+
+                <div id="mobile-qr-feedback" class="mt-3 hidden rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"></div>
+
+                <div class="mt-4 space-y-2.5">
+                    <button id="mobile-qr-share-btn"
+                            type="button"
+                            onclick="shareOrSaveQrOnPhone()"
+                            class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v11m0-11l-4 4m4-4l4 4" />
+                        </svg>
+                        <span id="mobile-qr-share-btn-label">Lưu vào Ảnh / Chia sẻ QR</span>
+                    </button>
+
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <a id="mobile-qr-open-tab-btn"
+                           href="{{ $qrInlineUrl }}"
+                           target="_blank"
+                           rel="noopener"
+                           class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">
+                            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                            </svg>
+                            <span>Mở ảnh QR riêng</span>
+                        </a>
+
+                        <a id="mobile-qr-direct-download-btn"
+                           href="{{ $qrDownloadUrl }}"
+                           download="VietQR-{{ $order->order_code }}.png"
+                           onclick="return handleDirectPngDownload(event)"
+                           class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                            </svg>
+                            <span>Tải file PNG về máy</span>
+                        </a>
+                    </div>
+                </div>
+
+                <p class="mt-3 text-center text-[11px] text-slate-400">
+                    Mẹo: Bạn cũng có thể chụp màn hình khung mã QR này để mở trong ứng dụng ngân hàng.
+                </p>
+            </div>
+        </div>
+    @endif
+
     @include('partials.footer')
 
     <script>
         const statusUrl = @json(route('public.menu.orders.status', [$menu->share_token, $order->order_code]));
         const storageKey = 'group_order_draft_{{ $menu->share_token }}';
         const orderCode = @json($order->order_code);
+        const qrDownloadUrl = @json($qrDownloadUrl);
+        const qrInlineUrl = @json($qrInlineUrl);
+        const vietQrUrl = @json($vietQrUrl);
+        const hasVietQr = @json((bool) $vietQrUrl);
         let isCheckingPayment = false;
+
+        function handleModalQrError(img) {
+            if (!img || img.dataset.fallbackApplied || !vietQrUrl) return;
+            img.dataset.fallbackApplied = '1';
+            img.src = vietQrUrl;
+        }
+
+        let cachedQrBlob = null;
+        let cachedQrFile = null;
+        let cachedQrFilename = 'VietQR-' + orderCode + '.png';
+        let qrPrefetchPromise = null;
+
+        function detectDeviceProfile() {
+            const ua = navigator.userAgent || '';
+            const platform = navigator.platform || '';
+            const maxTouchPoints = navigator.maxTouchPoints || 0;
+
+            const isIPhoneOrIPod = /iPhone|iPod/i.test(ua);
+            const isIPad = /iPad/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+            const isIOS = isIPhoneOrIPod || isIPad;
+            const isAndroid = /Android/i.test(ua);
+            const isMobile = isIOS || isAndroid || /Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+            const isInAppBrowser = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\/|TikTok|BytedanceWebview|\bwv\b/i.test(ua)
+                || (isIOS && !/Safari/i.test(ua) && /AppleWebKit/i.test(ua));
+            const isIOSSafari = isIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua) && !isInAppBrowser;
+
+            return { isIOS, isIOSSafari, isAndroid, isMobile, isInAppBrowser };
+        }
+
+        const deviceProfile = detectDeviceProfile();
+
+        function mimeToExtension(mime) {
+            if (mime === 'image/jpeg' || mime === 'image/jpg') return 'jpg';
+            if (mime === 'image/webp') return 'webp';
+            if (mime === 'image/svg+xml') return 'svg';
+            return 'png';
+        }
+
+        function buildQrFile(blob, mime) {
+            const ext = mimeToExtension(mime);
+            cachedQrFilename = 'VietQR-' + orderCode + '.' + ext;
+            if (typeof File === 'function') {
+                try {
+                    return new File([blob], cachedQrFilename, { type: mime });
+                } catch (e) {}
+            }
+            return null;
+        }
+
+        function canShareQrFile(file) {
+            if (!file || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+                return false;
+            }
+            try {
+                return navigator.canShare({ files: [file] });
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function prefetchQrAsset() {
+            if (!hasVietQr || !qrInlineUrl) {
+                return Promise.reject(new Error('QR unavailable'));
+            }
+            if (cachedQrBlob) {
+                return Promise.resolve({ blob: cachedQrBlob, file: cachedQrFile, filename: cachedQrFilename });
+            }
+            if (qrPrefetchPromise) {
+                return qrPrefetchPromise;
+            }
+
+            qrPrefetchPromise = fetch(qrInlineUrl, {
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            })
+                .then(async (res) => {
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
+                    }
+                    const rawType = (res.headers.get('Content-Type') || 'image/png').split(';')[0].trim().toLowerCase();
+                    if (!rawType.startsWith('image/')) {
+                        throw new Error('Invalid image type');
+                    }
+                    const blob = await res.blob();
+                    if (!blob || blob.size === 0) {
+                        throw new Error('Empty image');
+                    }
+                    cachedQrBlob = blob;
+                    cachedQrFile = buildQrFile(blob, rawType);
+                    return { blob: cachedQrBlob, file: cachedQrFile, filename: cachedQrFilename };
+                })
+                .catch((err) => {
+                    qrPrefetchPromise = null;
+                    throw err;
+                });
+
+            return qrPrefetchPromise;
+        }
+
+        function triggerBlobDownload(blob, filename) {
+            const blobUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename;
+            link.rel = 'noopener';
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        }
+
+        function showInlineQrHint(html) {
+            const box = document.getElementById('qr-download-inline-feedback');
+            if (!box) return;
+            box.innerHTML = html;
+            box.classList.remove('hidden');
+        }
+
+        function showMobileModalFeedback(variant, message) {
+            const box = document.getElementById('mobile-qr-feedback');
+            if (!box) return;
+
+            box.className = 'mt-3 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ';
+            if (variant === 'success') {
+                box.className += 'border-emerald-200 bg-emerald-50 text-emerald-800';
+            } else if (variant === 'error') {
+                box.className += 'border-rose-200 bg-rose-50 text-rose-800';
+            } else {
+                box.className += 'border-indigo-200 bg-indigo-50 text-indigo-900';
+            }
+            box.textContent = message;
+            box.classList.remove('hidden');
+        }
+
+        function openMobileQrModal(initialMessage) {
+            const modal = document.getElementById('mobile-qr-modal');
+            if (!modal) return;
+
+            const modalImg = document.getElementById('mobile-qr-modal-img');
+            if (modalImg && !modalImg.getAttribute('src')) {
+                modalImg.src = modalImg.dataset.src || qrInlineUrl;
+            }
+
+            const instructions = document.getElementById('mobile-qr-instructions');
+            if (instructions) {
+                if (deviceProfile.isIOS) {
+                    instructions.innerHTML = 'Bấm <strong class="text-slate-900">Lưu vào Ảnh / Chia sẻ QR</strong> bên dưới rồi chọn <strong class="text-slate-900">Lưu hình ảnh</strong>, hoặc nhấn giữ trực tiếp vào mã QR ở trên &rarr; <strong class="text-slate-900">Lưu vào Ảnh</strong>.';
+                } else if (deviceProfile.isAndroid || deviceProfile.isMobile) {
+                    instructions.innerHTML = 'Bấm <strong class="text-slate-900">Lưu vào Ảnh / Chia sẻ QR</strong> hoặc <strong class="text-slate-900">Tải file PNG về máy</strong>, hoặc nhấn giữ trực tiếp vào mã QR ở trên &rarr; <strong class="text-slate-900">Tải hình ảnh xuống</strong>.';
+                }
+            }
+
+            const feedbackBox = document.getElementById('mobile-qr-feedback');
+            if (feedbackBox) {
+                if (initialMessage) {
+                    showMobileModalFeedback('info', initialMessage);
+                } else {
+                    feedbackBox.classList.add('hidden');
+                }
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.classList.add('overflow-hidden');
+
+            prefetchQrAsset().catch(() => {});
+        }
+
+        function closeMobileQrModal() {
+            const modal = document.getElementById('mobile-qr-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        async function shareOrSaveQrOnPhone() {
+            const btn = document.getElementById('mobile-qr-share-btn');
+            const label = document.getElementById('mobile-qr-share-btn-label');
+
+            // Fast synchronous path when pre-fetched File is already in memory (preserves Safari iOS user activation)
+            if (cachedQrFile && canShareQrFile(cachedQrFile)) {
+                try {
+                    await navigator.share({ files: [cachedQrFile] });
+                    showMobileModalFeedback('success', 'Đã mở hộp thoại lưu/chia sẻ ảnh QR. Bạn có thể chọn "Lưu hình ảnh" để lưu vào Thư viện ảnh.');
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        return;
+                    }
+                }
+            }
+
+            if (btn) btn.disabled = true;
+            if (label) label.textContent = 'Đang chuẩn bị ảnh QR...';
+
+            try {
+                const asset = await prefetchQrAsset();
+                if (asset.file && canShareQrFile(asset.file)) {
+                    try {
+                        await navigator.share({ files: [asset.file] });
+                        showMobileModalFeedback('success', 'Đã mở hộp thoại lưu/chia sẻ ảnh QR.');
+                        return;
+                    } catch (err) {
+                        if (err && err.name === 'AbortError') {
+                            return;
+                        }
+                        if (err && err.name === 'NotAllowedError') {
+                            showMobileModalFeedback('info', 'Ảnh QR đã tải xong! Hãy bấm lại nút "Lưu vào Ảnh / Chia sẻ QR" thêm 1 lần nữa, hoặc nhấn giữ vào ảnh QR ở trên → Lưu vào Ảnh.');
+                            return;
+                        }
+                    }
+                }
+
+                // Fallback when Web Share API with files is unsupported (older iOS, some Android WebViews, Desktop)
+                if (deviceProfile.isIOS || deviceProfile.isInAppBrowser) {
+                    showMobileModalFeedback('info', 'Trình duyệt này không hỗ trợ nút chia sẻ ảnh tự động. Hãy nhấn giữ trực tiếp vào mã QR ở trên rồi chọn "Lưu vào Ảnh", hoặc bấm "Mở ảnh QR riêng".');
+                } else {
+                    triggerBlobDownload(asset.blob, asset.filename);
+                    showMobileModalFeedback('success', 'Đã bắt đầu tải ảnh ' + asset.filename + '. Nếu máy chưa thấy ảnh, hãy bấm "Mở ảnh QR riêng" hoặc nhấn giữ vào mã QR ở trên để lưu.');
+                }
+            } catch (e) {
+                showMobileModalFeedback('error', 'Không thể tải sẵn ảnh QR tự động. Bạn vẫn có thể nhấn giữ trực tiếp vào mã QR ở trên để lưu hoặc bấm "Mở ảnh QR riêng".');
+            } finally {
+                if (btn) btn.disabled = false;
+                if (label) label.textContent = deviceProfile.isIOS ? 'Lưu vào Ảnh / Chia sẻ QR (iPhone)' : 'Lưu vào Ảnh / Chia sẻ QR';
+            }
+        }
+
+        function handleDirectPngDownload(event) {
+            if (deviceProfile.isInAppBrowser) {
+                event.preventDefault();
+                showMobileModalFeedback('info', 'Trình duyệt trong ứng dụng (Zalo/Messenger/Facebook) thường chặn tải file. Hãy nhấn giữ trực tiếp vào mã QR ở trên hoặc bấm "Mở ảnh QR riêng" để lưu ảnh.');
+                return false;
+            }
+
+            if (deviceProfile.isIOS) {
+                showMobileModalFeedback('info', 'Đang tải file PNG (trên iPhone file sẽ nằm trong ứng dụng Tệp / Tải về). Để lưu thẳng vào Thư viện ảnh, hãy bấm "Lưu vào Ảnh / Chia sẻ QR" hoặc nhấn giữ vào mã QR ở trên.');
+                return true;
+            }
+
+            if (cachedQrBlob) {
+                event.preventDefault();
+                triggerBlobDownload(cachedQrBlob, cachedQrFilename);
+                showMobileModalFeedback('success', 'Đã bắt đầu tải ' + cachedQrFilename + ' về máy.');
+                return false;
+            }
+
+            return true;
+        }
+
+        function handleQrDownload(event) {
+            // On iPhone/iPad (Safari & iOS WebKit): use native Share Sheet ("Save Image" -> Photos) or mobile QR save modal
+            if (deviceProfile.isIOS) {
+                event.preventDefault();
+                if (cachedQrFile && canShareQrFile(cachedQrFile)) {
+                    navigator.share({ files: [cachedQrFile] }).catch((err) => {
+                        if (err && err.name === 'AbortError') return;
+                        openMobileQrModal('Hãy bấm "Lưu vào Ảnh / Chia sẻ QR" hoặc nhấn giữ trực tiếp vào mã QR ở trên → "Lưu vào Ảnh".');
+                    });
+                    return false;
+                }
+                openMobileQrModal('Chọn "Lưu vào Ảnh / Chia sẻ QR" bên dưới hoặc nhấn giữ vào mã QR ở trên → "Lưu vào Ảnh" để lưu thẳng vào Thư viện ảnh iPhone.');
+                return false;
+            }
+
+            // On mobile in-app browsers (Zalo, Messenger, Facebook, TikTok, etc.): attachment downloads are frequently blocked
+            if (deviceProfile.isInAppBrowser) {
+                event.preventDefault();
+                if (cachedQrFile && canShareQrFile(cachedQrFile)) {
+                    navigator.share({ files: [cachedQrFile] }).catch((err) => {
+                        if (err && err.name === 'AbortError') return;
+                        openMobileQrModal('Trình duyệt trong ứng dụng có thể chặn tải trực tiếp. Hãy nhấn giữ vào mã QR ở trên hoặc bấm "Mở ảnh QR riêng" để lưu.');
+                    });
+                    return false;
+                }
+                openMobileQrModal('Trình duyệt trong ứng dụng có thể chặn tải trực tiếp. Hãy nhấn giữ vào mã QR ở trên hoặc bấm "Mở ảnh QR riêng" để lưu.');
+                return false;
+            }
+
+            // On Android mobile browsers: prefer client-side Blob download (bypasses DownloadManager cookie issues) + fallback link to mobile modal
+            if (deviceProfile.isAndroid || deviceProfile.isMobile) {
+                const fallbackHtml = 'Đã bắt đầu tải mã QR. Nếu máy chưa lưu được ảnh, <button type="button" onclick="openMobileQrModal()" class="font-semibold underline text-brand-700">bấm vào đây để lưu thủ công</button>.';
+                if (cachedQrBlob) {
+                    event.preventDefault();
+                    triggerBlobDownload(cachedQrBlob, cachedQrFilename);
+                    showInlineQrHint(fallbackHtml);
+                    return false;
+                }
+                showInlineQrHint(fallbackHtml);
+                return true;
+            }
+
+            return true;
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeMobileQrModal();
+            }
+        });
+
+        // Warm up QR image blob on load for instant iOS Safari Share Sheet and mobile Blob download
+        (function initMobileQrHelpers() {
+            if (!hasVietQr) return;
+
+            const shareBtnLabel = document.getElementById('mobile-qr-share-btn-label');
+            if (deviceProfile.isIOS && shareBtnLabel) {
+                shareBtnLabel.textContent = 'Lưu vào Ảnh / Chia sẻ QR (iPhone)';
+            }
+
+            prefetchQrAsset().catch(() => {});
+        })();
 
         function formatVnd(amount) {
             return new Intl.NumberFormat('vi-VN').format(Number(amount || 0)) + ' đ';

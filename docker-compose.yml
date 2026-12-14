@@ -28,7 +28,7 @@ services:
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD || exit 1"]
       interval: 5s
@@ -37,9 +37,6 @@ services:
       start_period: 15s
     networks:
       - app-network
-
-volumes:
-  mysql_data:
 
 networks:
   app-network:

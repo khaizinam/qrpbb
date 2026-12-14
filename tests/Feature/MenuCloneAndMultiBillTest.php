@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\GroupBill;
 use App\Models\Menu;
+use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\UserSetting;
@@ -490,5 +491,97 @@ class MenuCloneAndMultiBillTest extends TestCase
 
         $this->assertNotEmpty($setting2->sepay_webhook_token);
         $this->assertNotSame($token1, $setting2->sepay_webhook_token);
+    }
+
+    public function test_update_menu_updates_all_edited_items_in_one_request_and_ignores_other_menu_items(): void
+    {
+        $user = $this->createAuthenticatedUser();
+
+        $menu = Menu::create([
+            'user_id' => $user->id,
+            'title' => 'Menu 20 món',
+            'menu_date' => '2026-12-14',
+            'share_token' => 'menu-bulk-edit-20',
+            'is_open' => true,
+        ]);
+
+        $otherMenu = Menu::create([
+            'user_id' => $user->id,
+            'title' => 'Menu khác',
+            'menu_date' => '2026-12-14',
+            'share_token' => 'other-menu-safe',
+            'is_open' => true,
+        ]);
+
+        $otherItem = MenuItem::create([
+            'menu_id' => $otherMenu->id,
+            'name' => 'Món menu khác',
+            'price' => 50000,
+            'is_available' => true,
+            'sort_order' => 1,
+        ]);
+
+        $items = [];
+        for ($i = 1; $i <= 20; $i++) {
+            $items[] = MenuItem::create([
+                'menu_id' => $menu->id,
+                'name' => 'Món gốc ' . $i,
+                'price' => 20000 + ($i * 1000),
+                'is_available' => true,
+                'sort_order' => $i,
+            ]);
+        }
+
+        // 1. Edit page binds all item fields to the single menu-update-form
+        $this->get(route('menus.edit', $menu))
+            ->assertOk()
+            ->assertSee('id="menu-update-form"', false)
+            ->assertSee('form="menu-update-form"', false)
+            ->assertSee('name="items[' . $items[0]->id . '][name]"', false)
+            ->assertSee('name="items[' . $items[19]->id . '][price]"', false)
+            ->assertSee('Cập nhật Menu &amp; Tất cả món', false);
+
+        // 2. Submitting menu update saves metadata + all 20 edited items in one request (and ignores foreign item ID)
+        $itemsPayload = [];
+        foreach ($items as $idx => $item) {
+            $num = $idx + 1;
+            $itemsPayload[$item->id] = [
+                'name' => 'Món đã sửa ' . $num,
+                'price' => 30000 + ($num * 1000),
+                'is_available' => $num % 2 === 0 ? '0' : '1',
+            ];
+        }
+        $itemsPayload[$otherItem->id] = [
+            'name' => 'Hacked item name',
+            'price' => 1,
+            'is_available' => '0',
+        ];
+
+        $this->put(route('menus.update', $menu), [
+            'title' => 'Menu 20 món (Đã cập nhật)',
+            'menu_date' => '2026-12-15',
+            'description' => 'Cập nhật hàng loạt',
+            'is_starred' => '1',
+            'items' => $itemsPayload,
+        ])->assertRedirect(route('menus.edit', $menu))
+            ->assertSessionHas('success', 'Đã cập nhật thông tin menu và 20 món.');
+
+        $menu->refresh();
+        $this->assertSame('Menu 20 món (Đã cập nhật)', $menu->title);
+        $this->assertTrue($menu->is_starred);
+
+        foreach ($items as $idx => $item) {
+            $num = $idx + 1;
+            $fresh = $item->fresh();
+            $this->assertSame('Món đã sửa ' . $num, $fresh->name);
+            $this->assertSame(30000 + ($num * 1000), (int) $fresh->price);
+            $this->assertSame($num % 2 !== 0, (bool) $fresh->is_available);
+        }
+
+        // Item from another menu must remain untouched
+        $otherFresh = $otherItem->fresh();
+        $this->assertSame('Món menu khác', $otherFresh->name);
+        $this->assertSame(50000, (int) $otherFresh->price);
+        $this->assertTrue((bool) $otherFresh->is_available);
     }
 }

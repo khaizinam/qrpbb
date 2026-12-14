@@ -330,7 +330,7 @@ class MenuController extends Controller
     }
 
     /**
-     * Update menu metadata and auto open/close schedule.
+     * Update menu metadata, auto open/close schedule, and bulk-update all edited menu items in one request.
      */
     public function update(Request $request, Menu $menu): RedirectResponse
     {
@@ -343,10 +343,18 @@ class MenuController extends Controller
             'opens_at' => ['nullable', 'date'],
             'closes_at' => ['nullable', 'date', Rule::when($request->filled('opens_at'), ['after:opens_at'])],
             'is_starred' => ['nullable', 'boolean'],
+            'items' => ['nullable', 'array'],
+            'items.*.name' => ['required', 'string', 'max:200'],
+            'items.*.price' => ['required', 'integer', 'min:0'],
+            'items.*.is_available' => ['nullable', 'boolean'],
         ], [
             'title.required' => 'Vui lòng nhập tiêu đề menu.',
             'menu_date.required' => 'Vui lòng chọn ngày cho menu.',
             'closes_at.after' => 'Thời gian tự khóa menu phải sau thời gian tự mở.',
+            'items.*.name.required' => 'Tên món không được để trống.',
+            'items.*.price.required' => 'Giá tiền món không được để trống.',
+            'items.*.price.integer' => 'Giá món phải là số nguyên VND.',
+            'items.*.price.min' => 'Giá món không được nhỏ hơn 0.',
         ]);
 
         $updateData = [
@@ -361,10 +369,46 @@ class MenuController extends Controller
             $updateData['is_starred'] = $request->boolean('is_starred');
         }
 
-        $menu->update($updateData);
+        $updatedItemsCount = 0;
+
+        DB::transaction(function () use ($menu, $updateData, $validated, &$updatedItemsCount) {
+            $menu->update($updateData);
+
+            if (! empty($validated['items']) && is_array($validated['items'])) {
+                $existingItems = $menu->items()->get()->keyBy('id');
+
+                foreach ($validated['items'] as $itemId => $row) {
+                    $item = $existingItems->get((int) $itemId);
+                    if (! $item) {
+                        continue;
+                    }
+
+                    $newName = trim((string) $row['name']);
+                    $newPrice = (int) $row['price'];
+                    $newAvailable = filter_var($row['is_available'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                    if (
+                        $item->name !== $newName
+                        || (int) $item->price !== $newPrice
+                        || (bool) $item->is_available !== $newAvailable
+                    ) {
+                        $item->update([
+                            'name' => $newName,
+                            'price' => $newPrice,
+                            'is_available' => $newAvailable,
+                        ]);
+                        $updatedItemsCount++;
+                    }
+                }
+            }
+        });
+
+        $successMessage = $updatedItemsCount > 0
+            ? 'Đã cập nhật thông tin menu và ' . $updatedItemsCount . ' món.'
+            : 'Đã cập nhật thông tin & lịch đóng/mở menu.';
 
         return redirect()->route('menus.edit', $menu)
-            ->with('success', 'Đã cập nhật thông tin & lịch đóng/mở menu.');
+            ->with('success', $successMessage);
     }
 
     /**

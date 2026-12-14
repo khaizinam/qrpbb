@@ -48,9 +48,10 @@ pnpm-debug.log*
 *.swo
 *~
 
-# Docker Local Overrides
+# Docker Local Overrides & Data
 docker-compose.override.yml
 compose.override.yaml
+/docker/mysql/data/
 
 # IDE, AI Editors & OS Files
 /.idea/

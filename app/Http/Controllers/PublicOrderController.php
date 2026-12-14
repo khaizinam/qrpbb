@@ -124,16 +124,32 @@ class PublicOrderController extends Controller
     }
 
     /**
+     * Render a branded production-ready 404 page for public guest menu routes.
+     */
+    protected function guestNotFoundResponse(?Menu $menu = null, ?string $title = null, ?string $message = null): Response
+    {
+        return response()->view('public.404', [
+            'menu' => $menu,
+            'title' => $title,
+            'message' => $message,
+        ], 404);
+    }
+
+    /**
      * Show public guest menu page + device order history + optional editing draft.
      */
-    public function show(Request $request, string $shareToken): View
+    public function show(Request $request, string $shareToken): View|Response
     {
         $guestToken = $this->resolveGuestToken($request);
 
         $menu = Menu::query()
             ->where('share_token', $shareToken)
             ->with(['items', 'user.setting'])
-            ->firstOrFail();
+            ->first();
+
+        if (! $menu) {
+            return $this->guestNotFoundResponse();
+        }
 
         $activeBill = $menu->activeBill();
 
@@ -475,20 +491,32 @@ class PublicOrderController extends Controller
     /**
      * Show payment screen (VietQR + manual payment status check) for a draft/pending order.
      */
-    public function showPayment(Request $request, string $shareToken, string $orderCode): View|RedirectResponse
+    public function showPayment(Request $request, string $shareToken, string $orderCode): View|RedirectResponse|Response
     {
         $guestToken = $this->resolveGuestToken($request);
 
         $menu = Menu::query()
             ->where('share_token', $shareToken)
             ->with('user.setting')
-            ->firstOrFail();
+            ->first();
+
+        if (! $menu) {
+            return $this->guestNotFoundResponse();
+        }
 
         $order = Order::query()
             ->where('menu_id', $menu->id)
             ->where('order_code', $orderCode)
             ->with('items')
-            ->firstOrFail();
+            ->first();
+
+        if (! $order) {
+            return $this->guestNotFoundResponse(
+                menu: $menu,
+                title: 'Không tìm thấy đơn hàng',
+                message: 'Đơn hàng này không tồn tại trong menu "' . $menu->title . '" hoặc đã bị xóa.',
+            );
+        }
 
         if (! $this->canAccessDraftPayment($request, $menu, $order, $guestToken)) {
             abort(403, 'Bạn không có quyền truy cập đơn lưu tạm của thiết bị khác.');
@@ -510,13 +538,18 @@ class PublicOrderController extends Controller
         $vietQrUrl = $this->buildVietQrUrl($menu, $order);
         $isOwnerGuest = $order->guest_token === $guestToken;
 
-        $qrDownloadUrl = $isOwnerGuest
-            ? route('public.menu.orders.qr-download', [$menu->share_token, $order->order_code])
-            : route('public.menu.orders.qr-download', [
-                'shareToken' => $menu->share_token,
-                'orderCode' => $order->order_code,
-                'share' => $order->checkoutShareToken(),
-            ]);
+        $qrDownloadUrl = route('public.menu.orders.qr-download', [
+            'shareToken' => $menu->share_token,
+            'orderCode' => $order->order_code,
+            'share' => $order->checkoutShareToken(),
+        ]);
+
+        $qrInlineUrl = route('public.menu.orders.qr-download', [
+            'shareToken' => $menu->share_token,
+            'orderCode' => $order->order_code,
+            'share' => $order->checkoutShareToken(),
+            'inline' => 1,
+        ]);
 
         return view('public.pay', [
             'menu' => $menu,
@@ -527,6 +560,7 @@ class PublicOrderController extends Controller
             'bankOwner' => $bankOwner,
             'vietQrUrl' => $vietQrUrl,
             'qrDownloadUrl' => $qrDownloadUrl,
+            'qrInlineUrl' => $qrInlineUrl,
             'isSepayReady' => $isSepayReady,
             'sepayEnabled' => $isSepayReady && (bool) ($setting?->sepay_enabled ?? false),
             'isOwnerGuest' => $isOwnerGuest,
@@ -534,7 +568,7 @@ class PublicOrderController extends Controller
     }
 
     /**
-     * Proxy-download the VietQR image as a same-origin file attachment so mobile & desktop browsers download it directly.
+     * Proxy-download (or inline-serve for mobile/iPhone Safari) the VietQR image as a same-origin file.
      */
     public function downloadQr(Request $request, string $shareToken, string $orderCode): Response|RedirectResponse
     {
@@ -559,13 +593,29 @@ class PublicOrderController extends Controller
             abort(404, 'Mã VietQR chưa sẵn sàng.');
         }
 
+        $isInline = $request->boolean('inline');
+        $isAsyncRequest = $isInline || $request->expectsJson() || $request->header('X-Requested-With') === 'XMLHttpRequest';
+
         try {
             $response = Http::timeout(10)->get($vietQrUrl);
         } catch (\Throwable) {
+            if ($isAsyncRequest) {
+                return response('Không thể tải ảnh mã QR lúc này. Vui lòng thử lại.', 502, [
+                    'Content-Type' => 'text/plain; charset=UTF-8',
+                ]);
+            }
+
             return back()->withErrors(['order' => 'Không thể tải ảnh mã QR lúc này. Vui lòng thử lại.']);
         }
 
-        if (! $response->successful() || $response->body() === '') {
+        $body = $response->body();
+        if (! $response->successful() || $body === '') {
+            if ($isAsyncRequest) {
+                return response('Không thể tải ảnh mã QR lúc này. Vui lòng thử lại.', 502, [
+                    'Content-Type' => 'text/plain; charset=UTF-8',
+                ]);
+            }
+
             return back()->withErrors(['order' => 'Không thể tải ảnh mã QR lúc này. Vui lòng thử lại.']);
         }
 
@@ -582,11 +632,14 @@ class PublicOrderController extends Controller
         };
 
         $safeOrderCode = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $order->order_code) ?: 'QR';
+        $disposition = $isInline ? 'inline' : 'attachment';
 
-        return response($response->body(), 200, [
+        return response($body, 200, [
             'Content-Type' => $contentType,
-            'Content-Disposition' => 'attachment; filename="VietQR-' . $safeOrderCode . '.' . $extension . '"',
-            'Cache-Control' => 'no-store',
+            'Content-Disposition' => $disposition . '; filename="VietQR-' . $safeOrderCode . '.' . $extension . '"',
+            'Content-Length' => (string) strlen($body),
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=300',
         ]);
     }
 
@@ -644,16 +697,28 @@ class PublicOrderController extends Controller
     /**
      * Show public order detail / completion page.
      */
-    public function showOrder(Request $request, string $shareToken, string $orderCode): View
+    public function showOrder(Request $request, string $shareToken, string $orderCode): View|Response
     {
         $guestToken = $this->resolveGuestToken($request);
 
-        $menu = Menu::query()->where('share_token', $shareToken)->firstOrFail();
+        $menu = Menu::query()->where('share_token', $shareToken)->first();
+        if (! $menu) {
+            return $this->guestNotFoundResponse();
+        }
+
         $order = Order::query()
             ->where('menu_id', $menu->id)
             ->where('order_code', $orderCode)
             ->with('items')
-            ->firstOrFail();
+            ->first();
+
+        if (! $order) {
+            return $this->guestNotFoundResponse(
+                menu: $menu,
+                title: 'Không tìm thấy đơn hàng',
+                message: 'Đơn hàng này không tồn tại trong menu "' . $menu->title . '" hoặc đã bị xóa.',
+            );
+        }
 
         return view('public.order-status', [
             'menu' => $menu,

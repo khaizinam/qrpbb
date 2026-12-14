@@ -98,17 +98,50 @@
 
                 <!-- Menu Items (Pure Name + VND Price) -->
                 <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                    <h2 class="mb-3 text-base font-bold text-slate-900">Chọn món</h2>
+                    <div class="mb-3 flex items-center justify-between gap-2">
+                        <h2 class="text-base font-bold text-slate-900">Chọn món</h2>
+                        @if ($menu->items->isNotEmpty())
+                            <span id="menu-item-search-count" class="text-xs font-medium text-slate-500">
+                                {{ $menu->items->count() }} món
+                            </span>
+                        @endif
+                    </div>
 
                     @if ($menu->items->isEmpty())
                         <p class="text-sm text-slate-500">Menu hiện chưa có món nào.</p>
                     @else
-                        <div class="divide-y divide-slate-100">
+                        <!-- Quick Search Input -->
+                        <div class="relative mb-3">
+                            <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                                 fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+                            </svg>
+                            <input id="menu-item-search"
+                                   type="search"
+                                   autocomplete="off"
+                                   placeholder="Tìm nhanh tên món (VD: trà sữa, cơm gà...)"
+                                   aria-label="Tìm nhanh tên món"
+                                   oninput="filterMenuItems()"
+                                   onkeydown="handleMenuSearchKeydown(event)"
+                                   class="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+                            <button id="menu-item-search-clear"
+                                    type="button"
+                                    onclick="clearMenuItemSearch()"
+                                    aria-label="Xóa từ khóa tìm kiếm"
+                                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700">
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div id="menu-items-list" class="divide-y divide-slate-100">
                             @foreach ($menu->items as $item)
                                 @php
                                     $initQty = (int) old("quantities.{$item->id}", $editingQuantities[$item->id] ?? 0);
                                 @endphp
-                                <div class="flex items-center justify-between gap-3 py-3.5 {{ ! $item->is_available ? 'opacity-50' : '' }}">
+                                <div class="menu-item-row flex items-center justify-between gap-3 py-3.5 {{ ! $item->is_available ? 'opacity-50' : '' }}"
+                                     data-item-name="{{ $item->name }}">
                                     <div class="min-w-0 flex-1">
                                         <div class="text-sm font-semibold text-slate-900">
                                             {{ $item->name }}
@@ -146,6 +179,15 @@
                                     @endif
                                 </div>
                             @endforeach
+                        </div>
+
+                        <div id="menu-item-search-empty" class="hidden rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                            <p>Không tìm thấy món nào khớp với "<span id="menu-item-search-empty-term" class="font-semibold text-slate-700"></span>".</p>
+                            <button type="button"
+                                    onclick="clearMenuItemSearch()"
+                                    class="mt-2.5 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 transition hover:bg-slate-100">
+                                Hiện tất cả món
+                            </button>
                         </div>
                     @endif
                 </div>
@@ -289,6 +331,72 @@
 
             function formatVnd(n) {
                 return new Intl.NumberFormat('vi-VN').format(n) + ' đ';
+            }
+
+            function normalizeSearchText(str) {
+                return String(str || '')
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/đ/g, 'd')
+                    .replace(/Đ/g, 'd')
+                    .toLowerCase()
+                    .trim();
+            }
+
+            function filterMenuItems() {
+                const input = document.getElementById('menu-item-search');
+                const clearBtn = document.getElementById('menu-item-search-clear');
+                const countEl = document.getElementById('menu-item-search-count');
+                const emptyEl = document.getElementById('menu-item-search-empty');
+                const emptyTermEl = document.getElementById('menu-item-search-empty-term');
+                const rows = document.querySelectorAll('.menu-item-row');
+                if (!input || !rows.length) return;
+
+                const rawQuery = input.value.trim();
+                const normalizedQuery = normalizeSearchText(rawQuery);
+                const tokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
+
+                if (clearBtn) {
+                    clearBtn.classList.toggle('hidden', rawQuery.length === 0);
+                }
+
+                let visibleCount = 0;
+                rows.forEach((row) => {
+                    const normalizedName = normalizeSearchText(row.dataset.itemName || row.textContent || '');
+                    const matched = tokens.length === 0 || tokens.every((token) => normalizedName.includes(token));
+                    row.classList.toggle('hidden', !matched);
+                    if (matched) visibleCount++;
+                });
+
+                if (countEl) {
+                    countEl.textContent = tokens.length > 0
+                        ? (visibleCount + ' / ' + rows.length + ' món')
+                        : (rows.length + ' món');
+                }
+
+                if (emptyEl) {
+                    const showEmpty = tokens.length > 0 && visibleCount === 0;
+                    emptyEl.classList.toggle('hidden', !showEmpty);
+                    if (emptyTermEl && showEmpty) {
+                        emptyTermEl.textContent = rawQuery;
+                    }
+                }
+            }
+
+            function clearMenuItemSearch() {
+                const input = document.getElementById('menu-item-search');
+                if (!input) return;
+                input.value = '';
+                filterMenuItems();
+                input.focus();
+            }
+
+            function handleMenuSearchKeydown(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                } else if (event.key === 'Escape') {
+                    clearMenuItemSearch();
+                }
             }
 
             function adjustQty(itemId, delta) {

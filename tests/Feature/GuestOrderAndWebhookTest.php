@@ -226,11 +226,16 @@ class GuestOrderAndWebhookTest extends TestCase
             ->assertSessionHas('guest_customer_name', 'Minh Anh Dev')
             ->assertCookie('guest_customer_name', 'Minh Anh Dev');
 
-        // 2. Re-opening public menu pre-fills the saved name from session
+        // 2. Re-opening public menu pre-fills the saved name from session and renders quick item search input
         $this->withCookie('guest_token', $guestCookie)
             ->get(route('public.menu.show', $menu->share_token))
             ->assertOk()
-            ->assertSee('value="Minh Anh Dev"', false);
+            ->assertSee('value="Minh Anh Dev"', false)
+            ->assertSee('id="menu-item-search"', false)
+            ->assertSee('id="menu-item-search-clear"', false)
+            ->assertSee('id="menu-item-search-empty"', false)
+            ->assertSee('data-item-name="' . $item->name . '"', false)
+            ->assertSee('filterMenuItems()', false);
 
         // 3. Even with a fresh session (cookie only), public menu still pre-fills the saved name
         $this->flushSession();
@@ -281,7 +286,80 @@ class GuestOrderAndWebhookTest extends TestCase
         $this->assertSame('FAKE_PNG_BINARY', $downloadRes->getContent());
     }
 
-    public function test_draft_orders_appear_in_bill_with_shareable_checkout_link_and_delete_action(): void
+    public function test_mobile_and_safari_iphone_qr_save_modal_signed_download_and_inline_image_mode(): void
+    {
+        [$user, $setting, $menu, $item] = $this->seedMenuWithWebhook();
+
+        $guestCookie = 'ios-safari-guest-token-12345678901234';
+        $this->withCookie('guest_token', $guestCookie)
+            ->post(route('public.menu.draft', $menu->share_token), [
+                'customer_name' => 'Khách iPhone',
+                'quantities' => [$item->id => 1],
+            ])->assertRedirect();
+
+        $order = Order::where('customer_name', 'Khách iPhone')->firstOrFail();
+
+        $signedDownloadUrl = route('public.menu.orders.qr-download', [
+            'shareToken' => $menu->share_token,
+            'orderCode' => $order->order_code,
+            'share' => $order->checkoutShareToken(),
+        ]);
+        $signedInlineUrl = route('public.menu.orders.qr-download', [
+            'shareToken' => $menu->share_token,
+            'orderCode' => $order->order_code,
+            'share' => $order->checkoutShareToken(),
+            'inline' => 1,
+        ]);
+
+        // 1. Payment page renders a single unified QR download button plus the mobile/iPhone fallback modal & signed URLs
+        $this->withCookie('guest_token', $guestCookie)
+            ->get(route('public.menu.orders.pay', [$menu->share_token, $order->order_code]))
+            ->assertOk()
+            ->assertSee('id="download-qr-btn"', false)
+            ->assertSee('handleQrDownload(event)', false)
+            ->assertDontSee('id="mobile-save-qr-btn"', false)
+            ->assertSee('id="mobile-qr-modal"', false)
+            ->assertSee('id="mobile-qr-share-btn"', false)
+            ->assertSee('id="mobile-qr-open-tab-btn"', false)
+            ->assertSee('id="mobile-qr-direct-download-btn"', false)
+            ->assertSee($signedDownloadUrl, false)
+            ->assertSee('inline=1', false);
+
+        Http::fake([
+            'https://qr.sepay.vn/img*' => Http::sequence()
+                ->push('MOBILE_PNG_BYTES', 200, ['Content-Type' => 'image/png'])
+                ->push('MOBILE_PNG_BYTES', 200, ['Content-Type' => 'image/png'])
+                ->push('', 503)
+                ->push('', 503),
+        ]);
+
+        // 2. Signed download URL works without cookies (Android DownloadManager / mobile handoff)
+        $attachmentRes = $this->get($signedDownloadUrl);
+        $attachmentRes->assertOk()
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('Content-Disposition', 'attachment; filename="VietQR-' . $order->order_code . '.png"')
+            ->assertHeader('Content-Length', (string) strlen('MOBILE_PNG_BYTES'))
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('max-age=300', (string) $attachmentRes->headers->get('Cache-Control'));
+        $this->assertSame('MOBILE_PNG_BYTES', $attachmentRes->getContent());
+
+        // 3. Inline mode serves Content-Disposition: inline for iOS Safari long-press / new tab / Web Share prefetch
+        $inlineRes = $this->get($signedInlineUrl);
+        $inlineRes->assertOk()
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('Content-Disposition', 'inline; filename="VietQR-' . $order->order_code . '.png"')
+            ->assertHeader('Content-Length', (string) strlen('MOBILE_PNG_BYTES'))
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertSame('MOBILE_PNG_BYTES', $inlineRes->getContent());
+
+        // 4. Inline/AJAX request returns 502 instead of HTML redirect when upstream QR fails
+        $this->get($signedInlineUrl)->assertStatus(502);
+        $this->withHeader('X-Requested-With', 'XMLHttpRequest')
+            ->get($signedDownloadUrl)
+            ->assertStatus(502);
+    }
+
+    public function test_draft_orders_appear_in_bill_with_shareable_checkout_link_and_order_delete_is_disabled(): void
     {
         [$user, $setting, $menu, $item, $bill] = $this->seedMenuWithWebhook();
 
@@ -296,7 +374,7 @@ class GuestOrderAndWebhookTest extends TestCase
         $draft = Order::where('customer_name', 'Khách Nháp')->firstOrFail();
         $shareUrl = $draft->checkoutShareUrl($menu);
 
-        // 1. Reconcile bill page displays the unpaid draft order with share link & delete button, without counting toward official total
+        // 1. Reconcile bill page displays the unpaid draft order with share link and NO delete action, without counting toward official total
         $this->actingAs($user)
             ->get(route('menus.reconcile', $menu))
             ->assertOk()
@@ -305,7 +383,7 @@ class GuestOrderAndWebhookTest extends TestCase
             ->assertSee('Khách Nháp')
             ->assertSee('Ít đường giúp mình')
             ->assertSee('Copy link checkout')
-            ->assertSee('Xóa đơn nháp')
+            ->assertDontSee('Xóa đơn nháp')
             ->assertSee($shareUrl, false);
 
         $this->assertSame(0, $bill->fresh()->total_ordered_amount);
@@ -354,18 +432,15 @@ class GuestOrderAndWebhookTest extends TestCase
             ->post(route('public.menu.orders.cancel', [$menu->share_token, $draft->order_code]))
             ->assertForbidden();
 
-        // 3. Another authenticated user cannot delete this menu owner's draft
-        $otherUser = User::create([
-            'name' => 'stranger',
-            'username' => 'stranger',
-            'password' => 'secret123',
-        ]);
+        // 3. Direct DELETE endpoint for orders in a bill is disabled so owner cannot permanently lose order data
+        $this->actingAs($user)
+            ->delete('/menus/' . $menu->id . '/orders/' . $draft->id)
+            ->assertNotFound();
 
-        $this->actingAs($otherUser)
-            ->delete(route('menus.orders.destroy', [$menu, $draft]))
-            ->assertForbidden();
+        $this->assertDatabaseHas('orders', ['id' => $draft->id]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $draft->id]);
 
-        // 4. Menu owner cannot delete a confirmed order via destroyDraft
+        // 4. Even if an order is marked cancelled, it stays visible under "Đơn đã hủy" in the bill so owner can always find and restore it
         $confirmedOrder = Order::create([
             'menu_id' => $menu->id,
             'group_bill_id' => $bill->id,
@@ -378,20 +453,21 @@ class GuestOrderAndWebhookTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->delete(route('menus.orders.destroy', [$menu, $confirmedOrder]))
-            ->assertRedirect(route('menus.reconcile', ['menu' => $menu, 'bill_id' => $bill->id]))
-            ->assertSessionHasErrors(['order']);
+            ->patch(route('menus.orders.payment', [$menu, $confirmedOrder]), [
+                'payment_status' => Order::STATUS_CANCELLED,
+                'paid_amount' => 0,
+            ])
+            ->assertRedirect(route('menus.reconcile', ['menu' => $menu, 'bill_id' => $bill->id]));
 
-        $this->assertDatabaseHas('orders', ['id' => $confirmedOrder->id]);
-
-        // 5. Menu owner can delete the unpaid draft order (removes order and its items)
         $this->actingAs($user)
-            ->delete(route('menus.orders.destroy', [$menu, $draft]))
-            ->assertRedirect(route('menus.reconcile', ['menu' => $menu, 'bill_id' => $bill->id]))
-            ->assertSessionHas('success');
+            ->get(route('menus.reconcile', ['menu' => $menu, 'bill_id' => $bill->id]))
+            ->assertOk()
+            ->assertSee('Đơn đã hủy (1)')
+            ->assertSee($confirmedOrder->order_code)
+            ->assertSee('Khách Đã Trả')
+            ->assertSee('Khôi phục: Đã thanh toán');
 
-        $this->assertDatabaseMissing('orders', ['id' => $draft->id]);
-        $this->assertDatabaseMissing('order_items', ['order_id' => $draft->id]);
+        $this->assertSame(0, $bill->fresh()->total_ordered_amount);
     }
 
     public function test_sepay_webhook_matches_official_payload_auth_headers_concatenated_content_and_split_payments(): void
@@ -724,5 +800,46 @@ class GuestOrderAndWebhookTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame(2, Order::count());
+    }
+
+    public function test_guest_menu_404_renders_custom_production_page_instead_of_laravel_system_404(): void
+    {
+        [$user, $setting, $menu] = $this->seedMenuWithWebhook();
+
+        // 1. Nonexistent menu share token returns branded guest 404 page
+        $this->get('/m/non-existent-menu-token-xyz')
+            ->assertNotFound()
+            ->assertViewIs('public.404')
+            ->assertSee('Menu không tồn tại hoặc đã bị xóa')
+            ->assertSee('404 &bull; Không tìm thấy', false)
+            ->assertSee('Group Order QR')
+            ->assertDontSee('qr.khaizinam.io.vn')
+            ->assertDontSee('Laravel + MySQL (Docker)')
+            ->assertDontSee('Not Found');
+
+        // 2. Nonexistent order on an existing menu returns branded guest 404 with link back to menu
+        $this->get(route('public.menu.orders.pay', [$menu->share_token, 'QRNOTFOUND']))
+            ->assertNotFound()
+            ->assertViewIs('public.404')
+            ->assertSee('Không tìm thấy đơn hàng')
+            ->assertSee('Quay lại menu ' . $menu->title)
+            ->assertSee(route('public.menu.show', $menu->share_token), false);
+
+        $this->get(route('public.menu.orders.show', [$menu->share_token, 'QRNOTFOUND']))
+            ->assertNotFound()
+            ->assertViewIs('public.404')
+            ->assertSee('Không tìm thấy đơn hàng')
+            ->assertSee(route('public.menu.show', $menu->share_token), false);
+
+        // 3. Unknown sub-route under /m/* also returns branded guest 404 page
+        $this->get('/m/' . $menu->share_token . '/unknown-sub-route')
+            ->assertNotFound()
+            ->assertViewIs('public.404')
+            ->assertSee('Menu không tồn tại hoặc đã bị xóa');
+
+        // 4. JSON status polling endpoint still returns JSON 404 (not HTML)
+        $this->getJson(route('public.menu.orders.status', [$menu->share_token, 'QRNOTFOUND']))
+            ->assertNotFound()
+            ->assertHeader('Content-Type', 'application/json');
     }
 }

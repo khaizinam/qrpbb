@@ -58,7 +58,6 @@ Route::middleware('auth')->group(function () {
     Route::middleware('access.password')->group(function () {
         Route::get('/menus/{menu}/reconcile', [ReconcileController::class, 'show'])->name('menus.reconcile');
         Route::patch('/menus/{menu}/orders/{order}/payment', [ReconcileController::class, 'updatePayment'])->name('menus.orders.payment');
-        Route::delete('/menus/{menu}/orders/{order}', [ReconcileController::class, 'destroyDraft'])->name('menus.orders.destroy');
         Route::post('/menus/{menu}/transactions/{transaction}/match', [ReconcileController::class, 'matchTransaction'])->name('menus.transactions.match');
         Route::put('/menus/{menu}/group-bill', [ReconcileController::class, 'upsertGroupBill'])->name('menus.group-bill.update');
     });

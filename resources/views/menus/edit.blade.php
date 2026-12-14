@@ -170,7 +170,21 @@
 
             <!-- Items List -->
             <div class="mt-6">
-                <h3 class="mb-3 text-sm font-bold text-slate-800">Danh sách món hiện tại ({{ $menu->items->count() }})</h3>
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800">Danh sách món hiện tại ({{ $menu->items->count() }})</h3>
+                        @if ($menu->items->isNotEmpty())
+                            <p class="mt-0.5 text-xs text-slate-500">Chỉnh sửa trực tiếp nhiều món cùng lúc rồi bấm nút cập nhật 1 lần để lưu tất cả.</p>
+                        @endif
+                    </div>
+                    @if ($menu->items->isNotEmpty())
+                        <button type="submit"
+                                form="menu-update-form"
+                                class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-brand-700">
+                            Cập nhật Menu &amp; Tất cả món
+                        </button>
+                    @endif
+                </div>
 
                 @if ($menu->items->isEmpty())
                     <p class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">
@@ -180,41 +194,54 @@
                     <div class="space-y-2.5">
                         @foreach ($menu->items as $item)
                             <div class="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between">
-                                <form method="POST" action="{{ route('menus.items.update', [$menu, $item]) }}" class="flex flex-1 flex-wrap items-center gap-2">
-                                    @csrf
-                                    @method('PUT')
-                                    <input name="name"
+                                <div class="flex flex-1 flex-wrap items-center gap-2">
+                                    <input form="menu-update-form"
+                                           name="items[{{ $item->id }}][name]"
                                            type="text"
-                                           value="{{ $item->name }}"
+                                           value="{{ old("items.{$item->id}.name", $item->name) }}"
                                            required
-                                           class="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-                                    <input name="price"
+                                           class="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none">
+                                    <input form="menu-update-form"
+                                           name="items[{{ $item->id }}][price]"
                                            type="number"
                                            min="0"
-                                           value="{{ $item->price }}"
+                                           value="{{ old("items.{$item->id}.price", $item->price) }}"
                                            required
-                                           class="w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+                                           class="w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none">
                                     <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                                        <input type="checkbox" name="is_available" value="1" {{ $item->is_available ? 'checked' : '' }} class="h-4 w-4 rounded border-slate-300 text-brand-600">
+                                        <input form="menu-update-form"
+                                               type="hidden"
+                                               name="items[{{ $item->id }}][is_available]"
+                                               value="0">
+                                        <input form="menu-update-form"
+                                               type="checkbox"
+                                               name="items[{{ $item->id }}][is_available]"
+                                               value="1"
+                                               {{ old("items.{$item->id}.is_available", $item->is_available) ? 'checked' : '' }}
+                                               class="h-4 w-4 rounded border-slate-300 text-brand-600">
                                         <span>Còn món</span>
                                     </label>
-                                    <button type="submit"
-                                            class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                                        Lưu
-                                    </button>
-                                </form>
+                                </div>
 
                                 <form method="POST" action="{{ route('menus.items.destroy', [$menu, $item]) }}">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit"
-                                            onclick="return confirm('Xóa món {{ $item->name }} khỏi menu?')"
+                                            onclick='return confirm(@json("Xóa món {$item->name} khỏi menu?"))'
                                             class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
                                         Xóa
                                     </button>
                                 </form>
                             </div>
                         @endforeach
+                    </div>
+
+                    <div class="mt-4 flex justify-end">
+                        <button type="submit"
+                                form="menu-update-form"
+                                class="rounded-xl bg-brand-600 px-5 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-700">
+                            Cập nhật Menu &amp; Tất cả món
+                        </button>
                     </div>
                 @endif
             </div>
@@ -277,7 +304,7 @@
             <p class="mt-0.5 text-xs text-slate-500">
                 Thông tin tài khoản ngân hàng VietQR sử dụng theo <a href="{{ route('settings.edit') }}" class="font-semibold text-brand-600 hover:underline">Cài đặt SePay</a>.
             </p>
-            <form method="POST" action="{{ route('menus.update', $menu) }}" class="mt-4 space-y-4">
+            <form id="menu-update-form" method="POST" action="{{ route('menus.update', $menu) }}" class="mt-4 space-y-4">
                 @csrf
                 @method('PUT')
 
@@ -328,8 +355,8 @@
                 </label>
 
                 <div class="flex justify-end">
-                    <button type="submit" class="rounded-xl border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
-                        Cập nhật thông tin &amp; Lịch
+                    <button type="submit" class="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-700">
+                        Cập nhật Menu &amp; Tất cả món
                     </button>
                 </div>
             </form>
